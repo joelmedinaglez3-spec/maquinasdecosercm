@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#070709"/>
+  <rect x="28" y="28" width="456" height="456" rx="76" fill="none" stroke="#D4AF37" stroke-width="8" stroke-opacity="0.45"/>
+  <path d="M196 146h-66l-44 110 44 110h66l-28-44h-22l-26-66 26-66h22z" fill="#E6C35C"/>
+  <path d="M276 146v220h40V226l56 96 56-96v140h40V146h-44l-52 90-52-90z" fill="#D4AF37"/>
+  <rect x="242" y="114" width="12" height="270" rx="6" fill="#F8E49C"/>
+  <circle cx="248" cy="136" r="5" fill="#070709"/>
+  <text x="256" y="438" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="30" letter-spacing="8" fill="#D4AF37">TALLERES MEDINA</text>
+</svg>

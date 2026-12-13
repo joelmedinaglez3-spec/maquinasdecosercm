@@ -1,0 +1,624 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // PILLAR 0: GLOBAL DEFAULT DENY SAFETY NET
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // PILLAR 3: HARDENED GLOBAL PRIMITIVES & IDENTITY HELPERS
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.phone_number != null
+      );
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.email == 'joelmedinaglez3@gmail.com' ||
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isOwner(ownerUid) {
+      return isVerifiedUser() && ownerUid == request.auth.uid;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNum(data, key) {
+      return !(key in data) || (data[key] is number && data[key] >= 0 && data[key] <= 10000000);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    // =========================================================================
+    // PILLAR 2: VALIDATION BLUEPRINTS
+    // =========================================================================
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isStr(data.email, 5, 200) &&
+        isOptStr(data, 'displayName', 120) &&
+        data.role == 'admin' &&
+        isStr(data.createdAt, 10, 64);
+    }
+
+    function isValidWorkshopSettings(data) {
+      return data.keys().hasAll(['workshopName', 'urgentSurcharge', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'workshopName', 'adminWhatsapp', 'phone', 'address', 'warrantyTerms',
+          'urgentSurcharge', 'whatsappAutoEnabled', 'notifyOnNewRequest',
+          'notifyOnNewQuote', 'notifyOnAppointment', 'notifyOnQuoteAccepted',
+          'notifyOnDelivery', 'updatedAt'
+        ]) &&
+        isStr(data.workshopName, 2, 160) &&
+        isOptStr(data, 'adminWhatsapp', 30) &&
+        isOptStr(data, 'phone', 30) &&
+        isOptStr(data, 'address', 250) &&
+        isOptStr(data, 'warrantyTerms', 2000) &&
+        data.urgentSurcharge is number && data.urgentSurcharge >= 0 && data.urgentSurcharge <= 10000 &&
+        isOptBool(data, 'whatsappAutoEnabled') &&
+        isOptBool(data, 'notifyOnNewRequest') &&
+        isOptBool(data, 'notifyOnNewQuote') &&
+        isOptBool(data, 'notifyOnAppointment') &&
+        isOptBool(data, 'notifyOnQuoteAccepted') &&
+        isOptBool(data, 'notifyOnDelivery') &&
+        isStr(data.updatedAt, 10, 64);
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll(['lastNumber']) &&
+        data.keys().hasOnly(['lastNumber']) &&
+        data.lastNumber is int &&
+        data.lastNumber >= 1323 &&
+        data.lastNumber <= 9999999;
+    }
+
+    function isValidClient(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'phone', 'isPremium', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerUid', 'name', 'phone', 'isPremium', 'premiumAcceptedAt', 'notes', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        isStr(data.name, 2, 120) &&
+        isStr(data.phone, 7, 25) &&
+        data.isPremium is bool &&
+        isOptStr(data, 'premiumAcceptedAt', 64) &&
+        isOptStr(data, 'notes', 1000) &&
+        isStr(data.createdAt, 10, 64) &&
+        isStr(data.updatedAt, 10, 64);
+    }
+
+    function isValidMachine(data) {
+      return data.keys().hasAll(['id', 'clientId', 'ownerUid', 'machineType', 'brand', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'clientId', 'ownerUid', 'machineType', 'brand', 'model', 'serialNumber', 'notes', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.clientId) &&
+        isValidId(data.ownerUid) &&
+        isStr(data.machineType, 2, 80) &&
+        isStr(data.brand, 1, 80) &&
+        isOptStr(data, 'model', 80) &&
+        isOptStr(data, 'serialNumber', 80) &&
+        isOptStr(data, 'notes', 500) &&
+        isStr(data.createdAt, 10, 64) &&
+        isStr(data.updatedAt, 10, 64);
+    }
+
+    function isAllowedServiceStatus(status) {
+      return status in [
+        'Solicitud recibida',
+        'En revisión',
+        'Servicio aceptado',
+        'Servicio rechazado',
+        'Diagnóstico',
+        'Cotización enviada',
+        'Esperando autorización del cliente',
+        'Servicio autorizado',
+        'Cita programada',
+        'En proceso de atención',
+        'Máquina recibida',
+        'Atención en domicilio',
+        'En reparación',
+        'En pruebas',
+        'Reparación terminada',
+        'Pendiente de pago',
+        'Lista para entregar',
+        'Máquina entregada',
+        'Garantía y conformidad acreditadas',
+        'Servicio cerrado'
+      ];
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll([
+          'id', 'serviceNumber', 'clientId', 'ownerUid', 'clientName', 'clientPhone',
+          'machineId', 'machineType', 'machineBrand', 'faultDescription',
+          'requestedServiceType', 'modality', 'isUrgent', 'urgentSurcharge',
+          'status', 'qrToken', 'qrTokenActive', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'serviceNumber', 'clientId', 'ownerUid', 'clientName', 'clientPhone',
+          'machineId', 'machineType', 'machineBrand', 'machineModel', 'faultDescription',
+          'requestedServiceType', 'modality', 'isUrgent', 'urgentSurcharge', 'status',
+          'isRejected', 'rejectionReason', 'diagnosis', 'quoteId', 'repairCost',
+          'partsCost', 'laborCost', 'totalCost', 'paymentMethod', 'paymentAmount',
+          'paymentStatus', 'paymentDate', 'warrantyText', 'warrantyAcceptedByClient',
+          'conformityAcceptedAt', 'conformityDocumentVersion', 'conformityAcceptedByUid',
+          'appointmentDate', 'appointmentSlot', 'appointmentConfirmed', 'qrToken',
+          'qrTokenActive', 'deliveryDate', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.serviceNumber is int && data.serviceNumber >= 1324 &&
+        isValidId(data.clientId) &&
+        isValidId(data.ownerUid) &&
+        isStr(data.clientName, 2, 120) &&
+        isStr(data.clientPhone, 7, 25) &&
+        isValidId(data.machineId) &&
+        isStr(data.machineType, 2, 80) &&
+        isStr(data.machineBrand, 1, 80) &&
+        isOptStr(data, 'machineModel', 80) &&
+        isStr(data.faultDescription, 3, 1500) &&
+        isStr(data.requestedServiceType, 2, 100) &&
+        data.modality in ['taller', 'domicilio'] &&
+        data.isUrgent is bool &&
+        data.urgentSurcharge is number && data.urgentSurcharge >= 0 && data.urgentSurcharge <= 5000 &&
+        isAllowedServiceStatus(data.status) &&
+        isOptBool(data, 'isRejected') &&
+        isOptStr(data, 'rejectionReason', 500) &&
+        isOptStr(data, 'diagnosis', 1500) &&
+        isOptStr(data, 'quoteId', 128) &&
+        isOptNum(data, 'repairCost') &&
+        isOptNum(data, 'partsCost') &&
+        isOptNum(data, 'laborCost') &&
+        isOptNum(data, 'totalCost') &&
+        (!('paymentMethod' in data) || data.paymentMethod in ['pendiente', 'efectivo', 'transferencia']) &&
+        isOptNum(data, 'paymentAmount') &&
+        (!('paymentStatus' in data) || data.paymentStatus in ['pendiente', 'pagado']) &&
+        isOptStr(data, 'paymentDate', 64) &&
+        isOptStr(data, 'warrantyText', 1500) &&
+        isOptBool(data, 'warrantyAcceptedByClient') &&
+        isOptStr(data, 'conformityAcceptedAt', 64) &&
+        isOptStr(data, 'conformityDocumentVersion', 32) &&
+        isOptStr(data, 'conformityAcceptedByUid', 128) &&
+        isOptStr(data, 'appointmentDate', 20) &&
+        isOptStr(data, 'appointmentSlot', 20) &&
+        isOptBool(data, 'appointmentConfirmed') &&
+        isStr(data.qrToken, 12, 128) &&
+        data.qrTokenActive is bool &&
+        isOptStr(data, 'deliveryDate', 64) &&
+        isStr(data.createdAt, 10, 64) &&
+        isStr(data.updatedAt, 10, 64);
+    }
+
+    function isValidHistoryEntry(data) {
+      return data.keys().hasAll(['id', 'serviceId', 'ownerUid', 'toStatus', 'actorRole', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'serviceId', 'ownerUid', 'fromStatus', 'toStatus', 'note', 'actorName', 'actorRole', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.serviceId) &&
+        isValidId(data.ownerUid) &&
+        isOptStr(data, 'fromStatus', 80) &&
+        isStr(data.toStatus, 1, 80) &&
+        isOptStr(data, 'note', 600) &&
+        isOptStr(data, 'actorName', 120) &&
+        data.actorRole in ['admin', 'client', 'system'] &&
+        isStr(data.createdAt, 10, 64);
+    }
+
+    function isValidServicePhoto(data) {
+      return data.keys().hasAll(['id', 'serviceId', 'ownerUid', 'category', 'storagePath', 'imageUrl', 'visibleToClient', 'uploadedByRole', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'serviceId', 'ownerUid', 'category', 'storagePath', 'imageUrl', 'description', 'visibleToClient', 'uploadedByRole', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.serviceId) &&
+        isValidId(data.ownerUid) &&
+        data.category in ['recibida', 'estado_inicial', 'diagnostico', 'reparacion', 'refacciones', 'pruebas', 'terminada', 'entrega', 'cliente'] &&
+        isStr(data.storagePath, 3, 300) &&
+        isStr(data.imageUrl, 8, 1500) &&
+        isOptStr(data, 'description', 400) &&
+        data.visibleToClient is bool &&
+        data.uploadedByRole in ['admin', 'client'] &&
+        isStr(data.createdAt, 10, 64);
+    }
+
+    function isValidCatalogItem(data) {
+      return data.keys().hasAll(['id', 'category', 'name', 'price', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'category', 'name', 'price', 'description', 'active', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.category in ['servicios', 'traslado', 'refacciones'] &&
+        isStr(data.name, 2, 160) &&
+        data.price is number && data.price >= 0 && data.price <= 500000 &&
+        isOptStr(data, 'description', 300) &&
+        data.active is bool &&
+        isStr(data.createdAt, 10, 64) &&
+        isStr(data.updatedAt, 10, 64);
+    }
+
+    function isValidQuote(data) {
+      return data.keys().hasAll(['id', 'serviceId', 'serviceNumber', 'clientId', 'ownerUid', 'items', 'total', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'serviceId', 'serviceNumber', 'clientId', 'ownerUid', 'clientName',
+          'clientPhone', 'machineInfo', 'items', 'servicesSubtotal', 'travelSubtotal',
+          'partsSubtotal', 'laborCost', 'urgentSurcharge', 'total', 'notes',
+          'conditions', 'status', 'clientDecisionAt', 'clientRejectionNote',
+          'qrToken', 'qrTokenActive', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.serviceId) &&
+        data.serviceNumber is int && data.serviceNumber >= 1324 &&
+        isValidId(data.clientId) &&
+        isValidId(data.ownerUid) &&
+        isOptStr(data, 'clientName', 120) &&
+        isOptStr(data, 'clientPhone', 25) &&
+        isOptStr(data, 'machineInfo', 200) &&
+        data.items is list && data.items.size() <= 50 &&
+        (data.items.size() == 0 || data.items[0] is map) &&
+        isOptNum(data, 'servicesSubtotal') &&
+        isOptNum(data, 'travelSubtotal') &&
+        isOptNum(data, 'partsSubtotal') &&
+        isOptNum(data, 'laborCost') &&
+        isOptNum(data, 'urgentSurcharge') &&
+        data.total is number && data.total >= 0 && data.total <= 10000000 &&
+        isOptStr(data, 'notes', 1000) &&
+        isOptStr(data, 'conditions', 1000) &&
+        data.status in ['enviada', 'aceptada', 'rechazada'] &&
+        isOptStr(data, 'clientDecisionAt', 64) &&
+        isOptStr(data, 'clientRejectionNote', 500) &&
+        isOptStr(data, 'qrToken', 128) &&
+        isOptBool(data, 'qrTokenActive') &&
+        isStr(data.createdAt, 10, 64) &&
+        isStr(data.updatedAt, 10, 64);
+    }
+
+    function isValidBlockedSlot(data) {
+      return data.keys().hasAll(['id', 'date', 'timeSlot', 'createdByUid', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'date', 'timeSlot', 'reason', 'createdByUid', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        isStr(data.timeSlot, 2, 20) &&
+        isOptStr(data, 'reason', 200) &&
+        isValidId(data.createdByUid) &&
+        isStr(data.createdAt, 10, 64);
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['id', 'serviceId', 'serviceNumber', 'clientId', 'ownerUid', 'date', 'timeSlot', 'isUrgent', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'serviceId', 'serviceNumber', 'clientId', 'ownerUid', 'date', 'timeSlot', 'isUrgent', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.serviceId) &&
+        data.serviceNumber is int && data.serviceNumber >= 1324 &&
+        isValidId(data.clientId) &&
+        isValidId(data.ownerUid) &&
+        data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        isStr(data.timeSlot, 2, 20) &&
+        data.isUrgent is bool &&
+        data.status in ['solicitada', 'confirmada', 'cancelada', 'completada'] &&
+        isStr(data.createdAt, 10, 64) &&
+        isStr(data.updatedAt, 10, 64);
+    }
+
+    function isValidSlotLock(data) {
+      return data.keys().hasAll(['id', 'date', 'timeSlot', 'active', 'ownerUid']) &&
+        data.keys().hasOnly(['id', 'date', 'timeSlot', 'active', 'ownerUid']) &&
+        isValidId(data.id) &&
+        data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        isStr(data.timeSlot, 2, 20) &&
+        data.active is bool &&
+        isValidId(data.ownerUid);
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['id', 'category', 'description', 'amount', 'date', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'serviceId', 'category', 'description', 'amount', 'date', 'createdAt']) &&
+        isValidId(data.id) &&
+        isOptStr(data, 'serviceId', 128) &&
+        data.category in ['refacciones', 'insumos', 'traslado', 'operacion'] &&
+        isStr(data.description, 2, 240) &&
+        data.amount is number && data.amount >= 0 && data.amount <= 10000000 &&
+        data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        isStr(data.createdAt, 10, 64);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'targetRole', 'targetUid', 'type', 'title', 'message', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'targetRole', 'targetUid', 'type', 'title', 'message', 'serviceId', 'serviceNumber', 'read', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.targetRole in ['admin', 'client'] &&
+        isStr(data.targetUid, 1, 128) &&
+        isStr(data.type, 2, 60) &&
+        isStr(data.title, 2, 160) &&
+        isStr(data.message, 2, 500) &&
+        isOptStr(data, 'serviceId', 128) &&
+        (!('serviceNumber' in data) || (data.serviceNumber is int && data.serviceNumber >= 1324)) &&
+        data.read is bool &&
+        isStr(data.createdAt, 10, 64);
+    }
+
+    // =========================================================================
+    // COLLECTIONS
+    // =========================================================================
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(uid) && isAdmin() &&
+        (request.method == 'delete' || isValidAdminUser(incoming()));
+    }
+
+    match /workshopSettings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId) && isAdmin() && isValidWorkshopSettings(incoming());
+      allow delete: if false;
+    }
+
+    match /counters/{counterId} {
+      allow get: if isValidId(counterId) && isVerifiedUser();
+      allow list: if isAdmin();
+      allow create: if isValidId(counterId) && counterId == 'services' &&
+        isVerifiedUser() && isValidCounter(incoming()) && incoming().lastNumber == 1324;
+      allow update: if isValidId(counterId) && counterId == 'services' &&
+        isVerifiedUser() && isValidCounter(incoming()) &&
+        incoming().lastNumber == existing().lastNumber + 1;
+      allow delete: if false;
+    }
+
+    match /clients/{clientId} {
+      allow get: if isValidId(clientId) && (isAdmin() || isOwner(existing().ownerUid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(clientId) && isVerifiedUser() && isValidClient(incoming()) && (
+        isAdmin() ||
+        (incoming().ownerUid == request.auth.uid && clientId == request.auth.uid)
+      );
+      allow update: if isValidId(clientId) && isVerifiedUser() && isValidClient(incoming()) && (
+        isAdmin() ||
+        (
+          isOwner(existing().ownerUid) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'isPremium', 'premiumAcceptedAt', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(clientId) && isAdmin();
+    }
+
+    match /machines/{machineId} {
+      allow get: if isValidId(machineId) && (isAdmin() || isOwner(existing().ownerUid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(machineId) && isVerifiedUser() && isValidMachine(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().ownerUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/clients/$(incoming().clientId)) &&
+          get(/databases/$(database)/documents/clients/$(incoming().clientId)).data.ownerUid == request.auth.uid
+        )
+      );
+      allow update: if isValidId(machineId) && isVerifiedUser() && isValidMachine(incoming()) && (
+        isAdmin() ||
+        (
+          isOwner(existing().ownerUid) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().clientId == existing().clientId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['machineType', 'brand', 'model', 'serialNumber', 'notes', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(machineId) && isAdmin();
+    }
+
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId) && (isAdmin() || isOwner(existing().ownerUid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(serviceId) && isVerifiedUser() && isValidService(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().ownerUid == request.auth.uid &&
+          incoming().status == 'Solicitud recibida' &&
+          incoming().urgentSurcharge == (incoming().isUrgent ? 200 : 0) &&
+          (!('warrantyAcceptedByClient' in incoming()) || incoming().warrantyAcceptedByClient == false) &&
+          (!('paymentStatus' in incoming()) || incoming().paymentStatus == 'pendiente') &&
+          exists(/databases/$(database)/documents/clients/$(incoming().clientId)) &&
+          get(/databases/$(database)/documents/clients/$(incoming().clientId)).data.ownerUid == request.auth.uid
+        )
+      );
+      allow update: if isValidId(serviceId) && isVerifiedUser() && isValidService(incoming()) && (
+        isAdmin() ||
+        (
+          isOwner(existing().ownerUid) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().serviceNumber == existing().serviceNumber &&
+          incoming().clientId == existing().clientId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            (
+              existing().status in ['Cotización enviada', 'Esperando autorización del cliente'] &&
+              incoming().status in ['Servicio autorizado', 'Esperando autorización del cliente'] &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            ) ||
+            (
+              existing().status in ['Reparación terminada', 'Lista para entregar', 'Máquina entregada'] &&
+              incoming().warrantyAcceptedByClient == true &&
+              incoming().conformityAcceptedByUid == request.auth.uid &&
+              incoming().status == 'Garantía y conformidad acreditadas' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'warrantyAcceptedByClient', 'conformityAcceptedAt',
+                'conformityDocumentVersion', 'conformityAcceptedByUid',
+                'status', 'updatedAt'
+              ])
+            )
+          )
+        )
+      );
+      allow delete: if isValidId(serviceId) && isAdmin();
+
+      match /history/{historyId} {
+        allow get: if isValidId(serviceId) && isValidId(historyId) && (
+          isAdmin() ||
+          (isVerifiedUser() && get(/databases/$(database)/documents/services/$(serviceId)).data.ownerUid == request.auth.uid)
+        );
+        allow list: if isValidId(serviceId) && (
+          isAdmin() ||
+          (isVerifiedUser() && existing().ownerUid == request.auth.uid)
+        );
+        allow create: if isValidId(serviceId) && isValidId(historyId) && isVerifiedUser() && isValidHistoryEntry(incoming()) && (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().serviceId == serviceId &&
+            incoming().actorRole == 'client' &&
+            exists(/databases/$(database)/documents/services/$(serviceId)) &&
+            get(/databases/$(database)/documents/services/$(serviceId)).data.ownerUid == request.auth.uid
+          )
+        );
+        allow update, delete: if isValidId(serviceId) && isValidId(historyId) && isAdmin();
+      }
+
+      match /photos/{photoId} {
+        allow get: if isValidId(serviceId) && isValidId(photoId) && (
+          isAdmin() ||
+          (
+            isVerifiedUser() &&
+            existing().visibleToClient == true &&
+            get(/databases/$(database)/documents/services/$(serviceId)).data.ownerUid == request.auth.uid
+          )
+        );
+        allow list: if isValidId(serviceId) && (
+          isAdmin() ||
+          (isVerifiedUser() && existing().ownerUid == request.auth.uid && existing().visibleToClient == true)
+        );
+        allow create: if isValidId(serviceId) && isValidId(photoId) && isVerifiedUser() && isValidServicePhoto(incoming()) && (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid &&
+            incoming().serviceId == serviceId &&
+            incoming().uploadedByRole == 'client' &&
+            incoming().visibleToClient == true &&
+            exists(/databases/$(database)/documents/services/$(serviceId)) &&
+            get(/databases/$(database)/documents/services/$(serviceId)).data.ownerUid == request.auth.uid
+          )
+        );
+        allow update: if isValidId(serviceId) && isValidId(photoId) && isAdmin() && isValidServicePhoto(incoming());
+        allow delete: if isValidId(serviceId) && isValidId(photoId) && isAdmin();
+      }
+    }
+
+    match /catalogItems/{itemId} {
+      allow get: if isValidId(itemId) && isSignedIn();
+      allow list: if isAdmin() || (isSignedIn() && existing().active == true);
+      allow create, update: if isValidId(itemId) && isAdmin() && isValidCatalogItem(incoming());
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    match /quotes/{quoteId} {
+      allow get: if isValidId(quoteId) && (isAdmin() || isOwner(existing().ownerUid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(quoteId) && isAdmin() && isValidQuote(incoming());
+      allow update: if isValidId(quoteId) && isVerifiedUser() && isValidQuote(incoming()) && (
+        isAdmin() ||
+        (
+          isOwner(existing().ownerUid) &&
+          existing().status == 'enviada' &&
+          incoming().status in ['aceptada', 'rechazada'] &&
+          incoming().total == existing().total &&
+          incoming().serviceId == existing().serviceId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'clientDecisionAt', 'clientRejectionNote', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(quoteId) && isAdmin();
+    }
+
+    match /blockedSlots/{slotId} {
+      allow get: if isValidId(slotId) && isSignedIn();
+      allow list: if isSignedIn() && existing().date is string;
+      allow create, update: if isValidId(slotId) && isAdmin() && isValidBlockedSlot(incoming());
+      allow delete: if isValidId(slotId) && isAdmin();
+    }
+
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId) && (isAdmin() || isOwner(existing().ownerUid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(appointmentId) && isVerifiedUser() && isValidAppointment(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().ownerUid == request.auth.uid &&
+          incoming().status == 'solicitada'
+        )
+      );
+      allow update: if isValidId(appointmentId) && isAdmin() && isValidAppointment(incoming());
+      allow delete: if isValidId(appointmentId) && isAdmin();
+    }
+
+    match /slotLocks/{slotId} {
+      allow get: if isValidId(slotId) && isSignedIn();
+      allow list: if isSignedIn() && existing().active == true;
+      allow create: if isValidId(slotId) && isVerifiedUser() && isValidSlotLock(incoming()) &&
+        (isAdmin() || incoming().ownerUid == request.auth.uid) &&
+        incoming().active == true;
+      allow update, delete: if isValidId(slotId) && isAdmin() &&
+        (request.method == 'delete' || isValidSlotLock(incoming()));
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(expenseId) && isAdmin() && isValidExpense(incoming());
+      allow delete: if isValidId(expenseId) && isAdmin();
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().targetRole == 'client' && existing().targetUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && existing().targetRole == 'client' && existing().targetUid == request.auth.uid
+      );
+      allow create: if isValidId(notifId) && isVerifiedUser() && isValidNotification(incoming()) && (
+        isAdmin() ||
+        (incoming().targetRole == 'admin')
+      );
+      allow update: if isValidId(notifId) && isVerifiedUser() && isValidNotification(incoming()) && (
+        isAdmin() ||
+        (
+          existing().targetRole == 'client' &&
+          existing().targetUid == request.auth.uid &&
+          incoming().targetUid == existing().targetUid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+        )
+      );
+      allow delete: if isValidId(notifId) && isAdmin();
+    }
+  }
+}

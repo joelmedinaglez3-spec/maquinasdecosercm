@@ -1,0 +1,402 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized technical administrator record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "WorkshopSettings": {
+      "title": "WorkshopSettings",
+      "description": "Workshop contact details, WhatsApp integration preferences, and warranty terms.",
+      "type": "object",
+      "properties": {
+        "workshopName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "adminWhatsapp": { "type": "string", "maxLength": 30 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "address": { "type": "string", "maxLength": 250 },
+        "warrantyTerms": { "type": "string", "maxLength": 2000 },
+        "urgentSurcharge": { "type": "number" },
+        "whatsappAutoEnabled": { "type": "boolean" },
+        "notifyOnNewRequest": { "type": "boolean" },
+        "notifyOnNewQuote": { "type": "boolean" },
+        "notifyOnAppointment": { "type": "boolean" },
+        "notifyOnQuoteAccepted": { "type": "boolean" },
+        "notifyOnDelivery": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workshopName", "urgentSurcharge", "updatedAt"]
+    },
+    "ServiceCounter": {
+      "title": "ServiceCounter",
+      "description": "Transactional counter ensuring sequential unique service numbers starting at 1324.",
+      "type": "object",
+      "properties": {
+        "lastNumber": { "type": "integer" }
+      },
+      "required": ["lastNumber"]
+    },
+    "ClientProfile": {
+      "title": "ClientProfile",
+      "description": "Customer profile with voluntary Premium badge status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 25 },
+        "isPremium": { "type": "boolean" },
+        "premiumAcceptedAt": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "phone", "isPremium", "createdAt", "updatedAt"]
+    },
+    "Machine": {
+      "title": "Machine",
+      "description": "Industrial or domestic sewing machine registered to a client.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "machineType": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "model": { "type": "string", "maxLength": 80 },
+        "serialNumber": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clientId", "ownerUid", "machineType", "brand", "createdAt", "updatedAt"]
+    },
+    "ServiceOrder": {
+      "title": "ServiceOrder",
+      "description": "Complete sewing machine repair/maintenance service order starting at #1324.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceNumber": { "type": "integer" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "clientPhone": { "type": "string", "minLength": 7, "maxLength": 25 },
+        "machineId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "machineType": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "machineBrand": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "machineModel": { "type": "string", "maxLength": 80 },
+        "faultDescription": { "type": "string", "minLength": 3, "maxLength": 1500 },
+        "requestedServiceType": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "modality": { "type": "string", "enum": ["taller", "domicilio"] },
+        "isUrgent": { "type": "boolean" },
+        "urgentSurcharge": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Solicitud recibida",
+            "En revisión",
+            "Servicio aceptado",
+            "Servicio rechazado",
+            "Diagnóstico",
+            "Cotización enviada",
+            "Esperando autorización del cliente",
+            "Servicio autorizado",
+            "Cita programada",
+            "En proceso de atención",
+            "Máquina recibida",
+            "Atención en domicilio",
+            "En reparación",
+            "En pruebas",
+            "Reparación terminada",
+            "Pendiente de pago",
+            "Lista para entregar",
+            "Máquina entregada",
+            "Garantía y conformidad acreditadas",
+            "Servicio cerrado"
+          ]
+        },
+        "isRejected": { "type": "boolean" },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "diagnosis": { "type": "string", "maxLength": 1500 },
+        "quoteId": { "type": "string", "maxLength": 128 },
+        "repairCost": { "type": "number" },
+        "partsCost": { "type": "number" },
+        "laborCost": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["pendiente", "efectivo", "transferencia"] },
+        "paymentAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["pendiente", "pagado"] },
+        "paymentDate": { "type": "string", "maxLength": 64 },
+        "warrantyText": { "type": "string", "maxLength": 1500 },
+        "warrantyAcceptedByClient": { "type": "boolean" },
+        "conformityAcceptedAt": { "type": "string", "maxLength": 64 },
+        "conformityDocumentVersion": { "type": "string", "maxLength": 32 },
+        "conformityAcceptedByUid": { "type": "string", "maxLength": 128 },
+        "appointmentDate": { "type": "string", "maxLength": 20 },
+        "appointmentSlot": { "type": "string", "maxLength": 20 },
+        "appointmentConfirmed": { "type": "boolean" },
+        "qrToken": { "type": "string", "minLength": 12, "maxLength": 128 },
+        "qrTokenActive": { "type": "boolean" },
+        "deliveryDate": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "serviceNumber",
+        "clientId",
+        "ownerUid",
+        "clientName",
+        "clientPhone",
+        "machineId",
+        "machineType",
+        "machineBrand",
+        "faultDescription",
+        "requestedServiceType",
+        "modality",
+        "isUrgent",
+        "urgentSurcharge",
+        "status",
+        "qrToken",
+        "qrTokenActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ServiceHistoryEntry": {
+      "title": "ServiceHistoryEntry",
+      "description": "Immutable timeline movement log for a machine service.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromStatus": { "type": "string", "maxLength": 80 },
+        "toStatus": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 600 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["admin", "client", "system"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serviceId", "ownerUid", "toStatus", "actorRole", "createdAt"]
+    },
+    "ServicePhoto": {
+      "title": "ServicePhoto",
+      "description": "Photographic evidence stored in Firebase Storage with client visibility authorization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": {
+          "type": "string",
+          "enum": ["recibida", "estado_inicial", "diagnostico", "reparacion", "refacciones", "pruebas", "terminada", "entrega", "cliente"]
+        },
+        "storagePath": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "imageUrl": { "type": "string", "minLength": 8, "maxLength": 1500 },
+        "description": { "type": "string", "maxLength": 400 },
+        "visibleToClient": { "type": "boolean" },
+        "uploadedByRole": { "type": "string", "enum": ["admin", "client"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serviceId", "ownerUid", "category", "storagePath", "imageUrl", "visibleToClient", "uploadedByRole", "createdAt"]
+    },
+    "CatalogItem": {
+      "title": "CatalogItem",
+      "description": "Preconfigured quote catalog item across Servicios, Traslado, or Refacciones.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["servicios", "traslado", "refacciones"] },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "price": { "type": "number" },
+        "description": { "type": "string", "maxLength": 300 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "category", "name", "price", "active", "createdAt", "updatedAt"]
+    },
+    "Quote": {
+      "title": "Quote",
+      "description": "Historical price snapshot quote sent to client.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceNumber": { "type": "integer" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "clientPhone": { "type": "string", "maxLength": 25 },
+        "machineInfo": { "type": "string", "maxLength": 200 },
+        "items": { "type": "array" },
+        "servicesSubtotal": { "type": "number" },
+        "travelSubtotal": { "type": "number" },
+        "partsSubtotal": { "type": "number" },
+        "laborCost": { "type": "number" },
+        "urgentSurcharge": { "type": "number" },
+        "total": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "conditions": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["enviada", "aceptada", "rechazada"] },
+        "clientDecisionAt": { "type": "string", "maxLength": 64 },
+        "clientRejectionNote": { "type": "string", "maxLength": 500 },
+        "qrToken": { "type": "string", "maxLength": 128 },
+        "qrTokenActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serviceId", "serviceNumber", "clientId", "ownerUid", "items", "total", "status", "createdAt", "updatedAt"]
+    },
+    "BlockedSlot": {
+      "title": "BlockedSlot",
+      "description": "Technician-blocked day or time slot for home service scheduling.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "timeSlot": { "type": "string", "maxLength": 20 },
+        "reason": { "type": "string", "maxLength": 200 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "timeSlot", "createdByUid", "createdAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Scheduled home service appointment slot lock preventing double-booking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceNumber": { "type": "integer" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "timeSlot": { "type": "string", "maxLength": 20 },
+        "isUrgent": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["solicitada", "confirmada", "cancelada", "completada"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "serviceId", "serviceNumber", "clientId", "ownerUid", "date", "timeSlot", "isUrgent", "status", "createdAt", "updatedAt"]
+    },
+    "SlotLock": {
+      "title": "SlotLock",
+      "description": "Deterministic non-PII lock preventing double-booked home service appointments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "timeSlot": { "type": "string", "maxLength": 20 },
+        "active": { "type": "boolean" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "date", "timeSlot", "active", "ownerUid"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Private workshop expenses (parts, supplies, travel, operations).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["refacciones", "insumos", "traslado", "operacion"] },
+        "description": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "category", "description", "amount", "date", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Real-time in-app notification for admin or specific client.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetRole": { "type": "string", "enum": ["admin", "client"] },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 500 },
+        "serviceId": { "type": "string", "maxLength": 128 },
+        "serviceNumber": { "type": "integer" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "targetRole", "targetUid", "type", "title", "message", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized technical administrators."
+    },
+    "/workshopSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/WorkshopSettings" },
+      "description": "Workshop configuration, WhatsApp settings, and warranty rules."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/ServiceCounter" },
+      "description": "Atomic sequential counter starting at 1323 so first service is #1324."
+    },
+    "/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/ClientProfile" },
+      "description": "Customer profiles isolated by ownerUid and admin role."
+    },
+    "/machines/{machineId}": {
+      "schema": { "$ref": "#/entities/Machine" },
+      "description": "Sewing machines owned by clients."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServiceOrder" },
+      "description": "Service orders and full 18-stage workflow status."
+    },
+    "/services/{serviceId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/ServiceHistoryEntry" },
+      "description": "Movement timeline for each service order."
+    },
+    "/services/{serviceId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/ServicePhoto" },
+      "description": "Photo evidence metadata with visibleToClient authorization flag."
+    },
+    "/catalogItems/{itemId}": {
+      "schema": { "$ref": "#/entities/CatalogItem" },
+      "description": "Admin-managed price catalog for Servicios, Traslado, and Refacciones."
+    },
+    "/quotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/Quote" },
+      "description": "Historical snapshot quotes linked to services and clients."
+    },
+    "/blockedSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/BlockedSlot" },
+      "description": "Blocked dates and hours managed by the technician."
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Home service appointments isolated by ownerUid and admin."
+    },
+    "/slotLocks/{slotId}": {
+      "schema": { "$ref": "#/entities/SlotLock" },
+      "description": "Deterministic slot locks without PII for calendar availability."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Admin-only workshop expenses and financial records."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Real-time notifications scoped by targetRole and targetUid."
+    }
+  }
+}

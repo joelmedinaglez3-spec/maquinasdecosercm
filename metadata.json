@@ -1,0 +1,6 @@
+{
+  "name": "Máquinas de Coser CM – Talleres Medina",
+  "description": "Plataforma profesional de reparación, mantenimiento, diagnóstico, servicio a domicilio y cotización de máquinas de coser industriales y domésticas desde 1999.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
