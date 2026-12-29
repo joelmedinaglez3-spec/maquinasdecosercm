@@ -305,6 +305,11 @@ export const ServiceDetailModal: React.FC<ServiceDetailModalProps> = ({
                     </span>
                   </p>
                 )}
+                {service.modality === 'domicilio' && service.serviceAddress && (
+                  <p className="text-sm text-neutral-800">
+                    <strong>Domicilio:</strong> {service.serviceAddress}
+                  </p>
+                )}
               </div>
 
               {/* Stage Selector & Diagnosis */}

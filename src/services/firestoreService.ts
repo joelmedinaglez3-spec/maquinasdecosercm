@@ -162,6 +162,7 @@ export async function createServiceOrderTransaction(input: {
   isUrgent: boolean;
   appointmentDate?: string;
   appointmentSlot?: string;
+  serviceAddress?: string;
   actorRole: 'admin' | 'client';
   actorName: string;
 }): Promise<ServiceOrder> {
@@ -241,6 +242,9 @@ export async function createServiceOrderTransaction(input: {
         warrantyAcceptedByClient: false,
         ...(input.appointmentDate ? { appointmentDate: input.appointmentDate } : {}),
         ...(input.appointmentSlot ? { appointmentSlot: input.appointmentSlot } : {}),
+        ...(input.modality === 'domicilio' && input.serviceAddress?.trim()
+          ? { serviceAddress: input.serviceAddress.trim() }
+          : {}),
         appointmentConfirmed: false,
         qrToken,
         qrTokenActive: true,

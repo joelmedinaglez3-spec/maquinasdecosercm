@@ -147,6 +147,7 @@ export interface ServiceOrder {
   appointmentDate?: string;
   appointmentSlot?: string;
   appointmentConfirmed?: boolean;
+  serviceAddress?: string;
   qrToken: string;
   qrTokenActive: boolean;
   deliveryDate?: string;

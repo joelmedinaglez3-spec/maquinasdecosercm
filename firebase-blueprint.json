@@ -143,6 +143,7 @@
         "appointmentDate": { "type": "string", "maxLength": 20 },
         "appointmentSlot": { "type": "string", "maxLength": 20 },
         "appointmentConfirmed": { "type": "boolean" },
+        "serviceAddress": { "type": "string", "maxLength": 350 },
         "qrToken": { "type": "string", "minLength": 12, "maxLength": 128 },
         "qrTokenActive": { "type": "boolean" },
         "deliveryDate": { "type": "string", "maxLength": 64 },

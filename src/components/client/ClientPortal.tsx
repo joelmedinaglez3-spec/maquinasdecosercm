@@ -1,13 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ConfirmationResult,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
-  signInWithPopup,
-  signOut,
-  User,
-} from 'firebase/auth';
-import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import React, { useEffect, useMemo, useState } from 'react';
+import { User } from 'firebase/auth';
+import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import QRCode from 'qrcode';
 import {
   ArrowLeft,
@@ -21,15 +14,15 @@ import {
   FileText,
   ImagePlus,
   LogOut,
+  MapPin,
   MessageCircle,
+  Phone,
   Plus,
   QrCode,
   Shield,
-  ShieldCheck,
-  Smartphone,
   Wrench,
 } from 'lucide-react';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../../firebase';
+import { db, handleFirestoreError, OperationType } from '../../firebase';
 import {
   createMachineRecord,
   createServiceOrderTransaction,
@@ -71,19 +64,58 @@ interface ClientPortalProps {
   onBackHome: () => void;
 }
 
+interface ClientSession {
+  uid: string;
+  name: string;
+  phone: string;
+}
+
+const CLIENT_SESSION_KEY = 'cm_client_session';
+
+function normalizePhoneDigits(raw: string): string {
+  return raw.replace(/\D/g, '');
+}
+
+function normalizePersonName(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function loadClientSession(): ClientSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(CLIENT_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ClientSession>;
+    if (
+      typeof parsed.uid === 'string' &&
+      /^cli_[0-9]{7,20}$/.test(parsed.uid) &&
+      typeof parsed.name === 'string' &&
+      parsed.name.trim().length >= 2 &&
+      typeof parsed.phone === 'string' &&
+      normalizePhoneDigits(parsed.phone).length >= 7
+    ) {
+      return {
+        uid: parsed.uid,
+        name: parsed.name.trim(),
+        phone: parsed.phone.trim(),
+      };
+    }
+  } catch {
+    // Ignore invalid stored session
+  }
+  return null;
+}
+
 export const ClientPortal: React.FC<ClientPortalProps> = ({
-  firebaseUser,
   qrServiceId,
   qrToken,
   onBackHome,
 }) => {
-  const [authMethod, setAuthMethod] = useState<'google' | 'sms'>('google');
-  const [phoneInput, setPhoneInput] = useState('');
-  const [smsCode, setSmsCode] = useState('');
-  const [smsConfirmation, setSmsConfirmation] = useState<ConfirmationResult | null>(null);
+  const [clientSession, setClientSession] = useState<ClientSession | null>(loadClientSession);
+  const [loginName, setLoginName] = useState('');
+  const [loginPhone, setLoginPhone] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
-  const recaptchaContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Client Firestore state
   const [profile, setProfile] = useState<ClientProfile | null>(null);
@@ -96,9 +128,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   const [slotLocks, setSlotLocks] = useState<SlotLock[]>([]);
   const [settings, setSettings] = useState<WorkshopSettings | null>(null);
 
-  // Initial registration form (ONLY 4 fields + voluntary Premium option, NO email!)
-  const [regName, setRegName] = useState('');
-  const [regPhone, setRegPhone] = useState('');
+  // Initial machine registration form (name & phone already captured at access)
   const [regMachineType, setRegMachineType] = useState('Recta industrial');
   const [regMachineBrand, setRegMachineBrand] = useState('');
   const [regPremiumOptIn, setRegPremiumOptIn] = useState<boolean | null>(null);
@@ -127,28 +157,34 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   const [reqServiceType, setReqServiceType] = useState('Reparación por falla');
   const [reqFault, setReqFault] = useState('');
   const [reqModality, setReqModality] = useState<Modality>('taller');
+  const [reqAddress, setReqAddress] = useState('');
   const [reqUrgent, setReqUrgent] = useState(false);
   const [reqApptDate, setReqApptDate] = useState(getTomorrowDateISO());
   const [reqApptSlot, setReqApptSlot] = useState('');
   const [reqPhotoFile, setReqPhotoFile] = useState<File | null>(null);
   const [reqSubmitting, setReqSubmitting] = useState(false);
   const [reqError, setReqError] = useState<string | null>(null);
+  const [reqNotice, setReqNotice] = useState<string | null>(null);
   const [reqCreatedOrder, setReqCreatedOrder] = useState<ServiceOrder | null>(null);
 
   // Quote rejection & Conformity state
   const [rejectNote, setRejectNote] = useState('');
   const [conformityChecked, setConformityChecked] = useState(false);
 
-  // Subscribe to client's own Firestore records once authenticated
+  // Subscribe to client's own Firestore records once authenticated by name + phone
   useEffect(() => {
-    if (!firebaseUser) {
+    if (!clientSession) {
       setProfile(null);
+      setMachines([]);
+      setServices([]);
+      setQuotes([]);
+      setNotifications([]);
       setProfileLoading(false);
       return;
     }
 
     setProfileLoading(true);
-    const uid = firebaseUser.uid;
+    const uid = clientSession.uid;
 
     const unsubProfile = onSnapshot(
       doc(db, 'clients', uid),
@@ -157,8 +193,6 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           setProfile(snap.data() as ClientProfile);
         } else {
           setProfile(null);
-          if (firebaseUser.displayName && !regName) setRegName(firebaseUser.displayName);
-          if (firebaseUser.phoneNumber && !regPhone) setRegPhone(firebaseUser.phoneNumber);
         }
         setProfileLoading(false);
       },
@@ -242,7 +276,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
       unsubLocks();
       unsubSettings();
     };
-  }, [firebaseUser, qrServiceId]);
+  }, [clientSession, qrServiceId]);
 
   const activeService = useMemo(
     () => services.find((s) => s.id === activeServiceId) || null,
@@ -256,7 +290,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
 
   // Subscribe ONLY to visibleToClient == true photos and history of own active service
   useEffect(() => {
-    if (!firebaseUser || !activeService) {
+    if (!clientSession || !activeService) {
       setServicePhotos([]);
       setServiceHistory([]);
       setQrImg('');
@@ -267,7 +301,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
     const unsubPhotos = onSnapshot(
       query(
         collection(db, phPath),
-        where('ownerUid', '==', firebaseUser.uid),
+        where('ownerUid', '==', clientSession.uid),
         where('visibleToClient', '==', true),
         limit(50),
       ),
@@ -279,7 +313,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
     const unsubHist = onSnapshot(
       query(
         collection(db, histPath),
-        where('ownerUid', '==', firebaseUser.uid),
+        where('ownerUid', '==', clientSession.uid),
         orderBy('createdAt', 'desc'),
         limit(50),
       ),
@@ -299,7 +333,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
       unsubPhotos();
       unsubHist();
     };
-  }, [firebaseUser, activeService]);
+  }, [clientSession, activeService]);
 
   const occupiedSlotIds = useMemo(() => new Set(slotLocks.map((l) => l.id)), [slotLocks]);
 
@@ -321,74 +355,91 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
     }
   }, [reqUrgent]);
 
-  // Auth handlers
-  const handleGoogleLogin = async () => {
-    setAuthError(null);
-    setAuthLoading(true);
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'No se pudo completar la verificación.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleSendSmsCode = async (e: React.FormEvent) => {
+  // Name + Phone client access handlers
+  const handlePhoneNameAccess = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
+    const cleanName = loginName.trim().replace(/\s+/g, ' ');
+    const cleanPhone = loginPhone.trim();
+    const digits = normalizePhoneDigits(cleanPhone);
+
+    if (cleanName.length < 2) {
+      setAuthError('Por favor ingresa tu nombre completo.');
+      return;
+    }
+    if (digits.length < 7 || digits.length > 20) {
+      setAuthError('Ingresa un número de teléfono válido (mínimo 7 dígitos).');
+      return;
+    }
+
+    const uid = `cli_${digits}`;
     setAuthLoading(true);
     try {
-      const digits = phoneInput.replace(/\D/g, '');
-      const formatted = phoneInput.trim().startsWith('+') ? phoneInput.trim() : `+52${digits}`;
-      if (!recaptchaContainerRef.current) throw new Error('Contenedor de verificación no listo.');
-      const verifier = new RecaptchaVerifier(auth, recaptchaContainerRef.current, { size: 'invisible' });
-      const confirmation = await signInWithPhoneNumber(auth, formatted, verifier);
-      setSmsConfirmation(confirmation);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('operation-not-allowed') || msg.includes('billing-not-enabled')) {
-        setAuthError(
-          'La verificación por SMS aún no está habilitada en la consola del proveedor telefónico. Puedes ingresar en 1 clic con tu verificación segura de Google.',
-        );
-      } else {
-        setAuthError(msg || 'No se pudo enviar el código SMS. Usa verificación segura con Google.');
+      const existingSnap = await getDoc(doc(db, 'clients', uid));
+      if (existingSnap.exists()) {
+        const existingData = existingSnap.data() as ClientProfile;
+        if (normalizePersonName(existingData.name) !== normalizePersonName(cleanName)) {
+          setAuthError(
+            'Este número telefónico ya está registrado con otro nombre. Verifica tus datos o comunícate con Talleres Medina.',
+          );
+          return;
+        }
       }
+
+      const session: ClientSession = {
+        uid,
+        name: existingSnap.exists() ? (existingSnap.data() as ClientProfile).name : cleanName,
+        phone: existingSnap.exists() ? (existingSnap.data() as ClientProfile).phone : cleanPhone,
+      };
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(CLIENT_SESSION_KEY, JSON.stringify(session));
+      }
+      setClientSession(session);
+      setLoginName('');
+      setLoginPhone('');
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? `No se pudo validar tu acceso: ${err.message}`
+          : 'No se pudo conectar con la base de datos. Intenta nuevamente.',
+      );
     } finally {
       setAuthLoading(false);
     }
   };
 
-  const handleVerifySmsCode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!smsConfirmation) return;
+  const handleClientLogout = () => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(CLIENT_SESSION_KEY);
+    }
+    setClientSession(null);
+    setProfile(null);
+    setMachines([]);
+    setServices([]);
+    setQuotes([]);
+    setNotifications([]);
+    setActiveServiceId(null);
+    setReqCreatedOrder(null);
+    setReqNotice(null);
     setAuthError(null);
-    setAuthLoading(true);
-    try {
-      await smsConfirmation.confirm(smsCode.trim());
-    } catch {
-      setAuthError('Código SMS incorrecto o expirado.');
-    } finally {
-      setAuthLoading(false);
-    }
   };
 
-  // Initial Registration (ONLY 4 fields + voluntary Premium choice)
+  // Initial machine registration (name & phone already provided on login)
   const handleInitialRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !regName.trim() || !regPhone.trim() || !regMachineBrand.trim()) return;
+    if (!clientSession || !regMachineBrand.trim()) return;
     setRegSubmitting(true);
     try {
       const createdProfile = await saveClientProfile({
-        id: firebaseUser.uid,
-        ownerUid: firebaseUser.uid,
-        name: regName,
-        phone: regPhone,
+        id: clientSession.uid,
+        ownerUid: clientSession.uid,
+        name: clientSession.name,
+        phone: clientSession.phone,
         isPremium: regPremiumOptIn === true,
       });
       await createMachineRecord({
         clientId: createdProfile.id,
-        ownerUid: firebaseUser.uid,
+        ownerUid: clientSession.uid,
         machineType: regMachineType,
         brand: regMachineBrand,
       });
@@ -400,10 +451,10 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
 
   const handleAddExtraMachine = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !profile || !newMachBrand.trim()) return;
+    if (!clientSession || !profile || !newMachBrand.trim()) return;
     await createMachineRecord({
       clientId: profile.id,
-      ownerUid: firebaseUser.uid,
+      ownerUid: clientSession.uid,
       machineType: newMachType,
       brand: newMachBrand,
       model: newMachModel,
@@ -414,8 +465,9 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
 
   const handleSubmitRepairRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !profile) return;
+    if (!clientSession || !profile) return;
     setReqError(null);
+    setReqNotice(null);
     setReqSubmitting(true);
     try {
       let targetMachine = machines.find((m) => m.id === reqMachineId);
@@ -427,22 +479,29 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         }
         targetMachine = await createMachineRecord({
           clientId: profile.id,
-          ownerUid: firebaseUser.uid,
+          ownerUid: clientSession.uid,
           machineType: reqNewType,
           brand: reqNewBrand,
           model: reqNewModel,
         });
       }
 
-      if (reqModality === 'domicilio' && !reqApptSlot) {
-        setReqError('Selecciona un horario disponible para el servicio a domicilio.');
-        setReqSubmitting(false);
-        return;
+      if (reqModality === 'domicilio') {
+        if (reqAddress.trim().length < 5) {
+          setReqError('Ingresa tu domicilio completo para el servicio a domicilio.');
+          setReqSubmitting(false);
+          return;
+        }
+        if (!reqApptSlot) {
+          setReqError('Selecciona un horario disponible para el servicio a domicilio.');
+          setReqSubmitting(false);
+          return;
+        }
       }
 
       const order = await createServiceOrderTransaction({
         clientId: profile.id,
-        ownerUid: firebaseUser.uid,
+        ownerUid: clientSession.uid,
         clientName: profile.name,
         clientPhone: profile.phone,
         machineId: targetMachine.id,
@@ -455,24 +514,32 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         isUrgent: reqModality === 'domicilio' ? reqUrgent : false,
         appointmentDate: reqModality === 'domicilio' ? (reqUrgent ? getTodayDateISO() : reqApptDate) : undefined,
         appointmentSlot: reqModality === 'domicilio' ? reqApptSlot : undefined,
+        serviceAddress: reqModality === 'domicilio' ? reqAddress.trim() : undefined,
         actorRole: 'client',
         actorName: profile.name,
       });
 
       if (reqPhotoFile) {
-        await uploadServicePhoto({
-          service: order,
-          file: reqPhotoFile,
-          category: 'cliente',
-          description: 'Fotografía inicial enviada por el cliente',
-          visibleToClient: true,
-          uploadedByRole: 'client',
-        });
+        try {
+          await uploadServicePhoto({
+            service: order,
+            file: reqPhotoFile,
+            category: 'cliente',
+            description: 'Fotografía inicial enviada por el cliente',
+            visibleToClient: true,
+            uploadedByRole: 'client',
+          });
+        } catch {
+          setReqNotice(
+            'Tu solicitud se registró correctamente, pero la fotografía no pudo subirse en este momento. Puedes enviarla por WhatsApp al taller.',
+          );
+        }
       }
 
       setReqCreatedOrder(order);
       setActiveServiceId(order.id);
       setReqFault('');
+      setReqAddress('');
       setReqPhotoFile(null);
       setReqApptSlot('');
       setView('seguimiento');
@@ -486,7 +553,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   // QR Access Gate Check: if qrServiceId & qrToken are in URL, check if user owns it & token is active
   const qrSecurityMismatch =
     Boolean(qrServiceId && qrToken) &&
-    firebaseUser !== null &&
+    clientSession !== null &&
     services.length > 0 &&
     !services.some((s) => s.id === qrServiceId && s.qrTokenActive && s.qrToken === qrToken);
 
@@ -511,10 +578,10 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
 
           <div className="flex items-center gap-3">
             <PWAInstallButton variant="dark" />
-            {firebaseUser && (
+            {clientSession && (
               <button
                 type="button"
-                onClick={() => void signOut(auth)}
+                onClick={handleClientLogout}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/30 px-3 py-1.5 text-xs font-medium text-[#F3D878] hover:bg-[#17171F]"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -547,19 +614,19 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           </div>
         </section>
 
-        {/* STEP A: Unauthenticated Verification Gate */}
-        {!firebaseUser && (
+        {/* STEP A: Phone + Name Only Client Access */}
+        {!clientSession && (
           <section className="mx-auto max-w-lg rounded-2xl border border-[#D4AF37]/30 bg-[#0D0D13] p-6 sm:p-8 space-y-6">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#D4AF37]">
                 <Shield className="w-4 h-4" />
-                ACCESO SEGURO Y PRIVADO
+                ACCESO AL PORTAL DE CLIENTES
               </div>
               <h2 className="font-display text-2xl font-bold text-[#F6E3A1]">
-                {qrServiceId ? 'Verifica tu identidad para ver el servicio' : 'Ingresa a tu Portal Personal'}
+                {qrServiceId ? 'Ingresa tus datos para ver el servicio' : 'Ingresa a tu Portal Personal'}
               </h2>
               <p className="text-xs text-[#B3AA95] leading-relaxed">
-                Para proteger tus datos personales, fotografías y documentos PDF, verificamos tu identidad antes de mostrar tu expediente. Tu número telefónico sirve únicamente como contacto y nunca se usa como contraseña sin verificación.
+                Solo necesitas tu nombre y número de teléfono para consultar tus servicios, cotizaciones o solicitar una reparación.
               </p>
             </div>
 
@@ -567,132 +634,67 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
               <div className="rounded-lg border border-red-500/40 bg-red-950/50 p-3 text-xs text-red-200">{authError}</div>
             )}
 
-            <div className="flex gap-2 p-1 rounded-lg bg-[#15151E]">
-              <button
-                type="button"
-                onClick={() => setAuthMethod('google')}
-                className={`flex-1 rounded-md py-2 text-xs font-semibold transition-colors ${
-                  authMethod === 'google' ? 'bg-[#D4AF37] text-[#060608]' : 'text-[#C9C1AD]'
-                }`}
-              >
-                Verificación en 1 clic
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthMethod('sms')}
-                className={`flex-1 rounded-md py-2 text-xs font-semibold transition-colors ${
-                  authMethod === 'sms' ? 'bg-[#D4AF37] text-[#060608]' : 'text-[#C9C1AD]'
-                }`}
-              >
-                Verificación SMS
-              </button>
-            </div>
-
-            {authMethod === 'google' ? (
-              <div className="space-y-3">
-                <button
-                  type="button"
-                  disabled={authLoading}
-                  onClick={() => void handleGoogleLogin()}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#D4AF37] py-3 text-sm font-bold text-[#060608] hover:bg-[#E5C158] transition-colors disabled:opacity-50"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  {authLoading ? 'Conectando...' : 'Continuar de forma segura'}
-                </button>
-                <p className="text-[11px] text-center text-[#9D9583]">
-                  No te pediremos correo electrónico en el formulario de registro.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {!smsConfirmation ? (
-                  <form onSubmit={(e) => void handleSendSmsCode(e)} className="space-y-3">
-                    <label className="block text-xs font-medium text-[#D8D0BE]">
-                      Número de teléfono celular (10 dígitos o con lada +52)
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={phoneInput}
-                      onChange={(e) => setPhoneInput(e.target.value)}
-                      placeholder="Ej. 5512345678"
-                      className="w-full rounded-lg border border-[#D4AF37]/30 bg-[#07070A] px-3.5 py-2.5 text-sm font-mono text-[#F5EFE0]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={authLoading}
-                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#D4AF37] py-3 text-sm font-bold text-[#060608] hover:bg-[#E5C158]"
-                    >
-                      <Smartphone className="w-4 h-4" />
-                      {authLoading ? 'Enviando SMS...' : 'Enviar código de verificación SMS'}
-                    </button>
-                  </form>
-                ) : (
-                  <form onSubmit={(e) => void handleVerifySmsCode(e)} className="space-y-3">
-                    <label className="block text-xs font-medium text-[#D8D0BE]">Código SMS recibido</label>
-                    <input
-                      type="text"
-                      required
-                      value={smsCode}
-                      onChange={(e) => setSmsCode(e.target.value)}
-                      placeholder="123456"
-                      className="w-full rounded-lg border border-[#D4AF37]/30 bg-[#07070A] px-3.5 py-2.5 text-sm font-mono text-[#F5EFE0]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={authLoading}
-                      className="w-full rounded-xl bg-[#D4AF37] py-3 text-sm font-bold text-[#060608]"
-                    >
-                      Confirmar código
-                    </button>
-                  </form>
-                )}
-                <div ref={recaptchaContainerRef} />
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* STEP B: Initial Registration (ONLY 4 fields + voluntary Premium prompt) */}
-        {firebaseUser && !profileLoading && !profile && (
-          <section className="mx-auto max-w-xl rounded-2xl border border-[#D4AF37]/35 bg-[#0D0D13] p-6 sm:p-8 space-y-6">
-            <div>
-              <h2 className="font-display text-2xl font-bold text-[#F3D878]">Registro inicial de cliente</h2>
-              <p className="text-xs text-[#B3AA95] mt-1">
-                Completa estos 4 datos para crear tu expediente y registrar tu primera máquina. No solicitamos correo electrónico.
-              </p>
-            </div>
-
-            <form onSubmit={(e) => void handleInitialRegister(e)} className="space-y-4">
+            <form onSubmit={(e) => void handlePhoneNameAccess(e)} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#D8D0BE] mb-1">1. Nombre del cliente</label>
+                <label className="block text-xs font-semibold text-[#D8D0BE] mb-1">
+                  Nombre completo
+                </label>
                 <input
                   type="text"
                   required
                   minLength={2}
-                  value={regName}
-                  onChange={(e) => setRegName(e.target.value)}
-                  placeholder="Tu nombre completo"
+                  value={loginName}
+                  onChange={(e) => setLoginName(e.target.value)}
+                  placeholder="Ej. María López Hernández"
                   className="w-full rounded-lg border border-[#D4AF37]/30 bg-[#07070A] px-3.5 py-2.5 text-sm text-[#F5EFE0]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#D8D0BE] mb-1">2. Número de teléfono</label>
+                <label className="block text-xs font-semibold text-[#D8D0BE] mb-1">
+                  Número de teléfono
+                </label>
                 <input
                   type="tel"
                   required
                   minLength={7}
-                  value={regPhone}
-                  onChange={(e) => setRegPhone(e.target.value)}
-                  placeholder="Teléfono / WhatsApp de contacto"
+                  value={loginPhone}
+                  onChange={(e) => setLoginPhone(e.target.value)}
+                  placeholder="Ej. 5512345678"
                   className="w-full rounded-lg border border-[#D4AF37]/30 bg-[#07070A] px-3.5 py-2.5 text-sm font-mono text-[#F5EFE0]"
                 />
               </div>
 
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B88D1E] py-3 text-sm font-bold text-[#060608] hover:brightness-105 transition-all disabled:opacity-50"
+              >
+                <Phone className="w-4 h-4" />
+                {authLoading ? 'Ingresando...' : 'Ingresar a mi portal'}
+              </button>
+            </form>
+          </section>
+        )}
+
+        {/* STEP B: First-time Machine Registration (name & phone already provided) */}
+        {clientSession && !profileLoading && !profile && (
+          <section className="mx-auto max-w-xl rounded-2xl border border-[#D4AF37]/35 bg-[#0D0D13] p-6 sm:p-8 space-y-6">
+            <div className="space-y-2">
+              <h2 className="font-display text-2xl font-bold text-[#F3D878]">Registra tu primera máquina</h2>
+              <p className="text-xs text-[#B3AA95]">
+                Completa los datos de tu máquina para crear tu expediente.
+              </p>
+              <div className="rounded-lg border border-[#D4AF37]/20 bg-[#14141D] px-3.5 py-2 text-xs text-[#E6DFCE]">
+                <span className="font-semibold text-[#F3D878]">{clientSession.name}</span> ·{' '}
+                <span className="font-mono">{clientSession.phone}</span>
+              </div>
+            </div>
+
+            <form onSubmit={(e) => void handleInitialRegister(e)} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-[#D8D0BE] mb-1">3. Tipo de máquina</label>
+                  <label className="block text-xs font-semibold text-[#D8D0BE] mb-1">Tipo de máquina</label>
                   <select
                     value={regMachineType}
                     onChange={(e) => setRegMachineType(e.target.value)}
@@ -709,7 +711,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#D8D0BE] mb-1">4. Marca de la máquina</label>
+                  <label className="block text-xs font-semibold text-[#D8D0BE] mb-1">Marca de la máquina</label>
                   <input
                     type="text"
                     required
@@ -767,7 +769,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         )}
 
         {/* STEP C: Authenticated Client Dashboard */}
-        {firebaseUser && profile && (
+        {clientSession && profile && (
           <div className="space-y-6">
             {/* Profile Header & Voluntary Premium Badge */}
             <div className="rounded-2xl border border-[#D4AF37]/25 bg-[#0D0D13] p-5 flex flex-wrap items-center justify-between gap-4">
@@ -837,10 +839,14 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                   <p className="text-xs text-emerald-300/90">
                     Nuestro taller ya recibió tu solicitud y puedes seguir cada etapa aquí en tiempo real.
                   </p>
+                  {reqNotice && <p className="text-xs text-amber-300 mt-1">{reqNotice}</p>}
                 </div>
                 <button
                   type="button"
-                  onClick={() => setReqCreatedOrder(null)}
+                  onClick={() => {
+                    setReqCreatedOrder(null);
+                    setReqNotice(null);
+                  }}
                   className="text-xs font-semibold text-emerald-300 underline"
                 >
                   Cerrar aviso
@@ -966,7 +972,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                       )}
 
                       {activeService.appointmentDate && (
-                        <div className="rounded-xl border border-[#D4AF37]/25 bg-[#12121B] p-4 flex items-center justify-between gap-3">
+                        <div className="rounded-xl border border-[#D4AF37]/25 bg-[#12121B] p-4 flex flex-wrap items-center justify-between gap-3">
                           <div className="text-xs space-y-1">
                             <p className="font-bold text-[#F3D878] inline-flex items-center gap-1.5">
                               <Calendar className="w-4 h-4" />
@@ -975,6 +981,12 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                             <p className="font-mono text-[#F5EFE0]">
                               {activeService.appointmentDate} · {activeService.appointmentSlot} hrs
                             </p>
+                            {activeService.serviceAddress && (
+                              <p className="text-[#D8D0BE] inline-flex items-start gap-1.5 pt-0.5">
+                                <MapPin className="w-3.5 h-3.5 text-[#D4AF37] shrink-0 mt-0.5" />
+                                <span>{activeService.serviceAddress}</span>
+                              </p>
+                            )}
                           </div>
                           <span
                             className={`text-xs font-bold ${
@@ -1180,7 +1192,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                               <button
                                 type="button"
                                 disabled={!conformityChecked}
-                                onClick={() => void submitClientConformity(activeService, firebaseUser.uid)}
+                                onClick={() => void submitClientConformity(activeService, clientSession.uid)}
                                 className="rounded-lg bg-[#D4AF37] px-4 py-2 text-xs font-bold text-[#060608] hover:bg-[#E5C158] disabled:opacity-40"
                               >
                                 Acreditar garantía y conformidad
@@ -1381,6 +1393,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
                       onClick={() => {
                         setReqModality('taller');
                         setReqUrgent(false);
+                        setReqAddress('');
                       }}
                       className={`rounded-xl border p-3 text-left text-xs ${
                         reqModality === 'taller'
@@ -1407,6 +1420,21 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
 
                   {reqModality === 'domicilio' && (
                     <div className="rounded-xl border border-[#D4AF37]/30 bg-[#12121A] p-4 space-y-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#D8D0BE] mb-1">
+                          Domicilio para el servicio a domicilio *
+                        </label>
+                        <textarea
+                          required={reqModality === 'domicilio'}
+                          minLength={5}
+                          rows={2}
+                          value={reqAddress}
+                          onChange={(e) => setReqAddress(e.target.value)}
+                          placeholder="Calle, número exterior/interior, colonia, municipio y referencias"
+                          className="w-full rounded-lg border border-[#D4AF37]/30 bg-[#07070A] px-3.5 py-2 text-sm text-[#F5EFE0]"
+                        />
+                      </div>
+
                       <label className="flex items-start gap-2.5 text-xs cursor-pointer">
                         <input
                           type="checkbox"
