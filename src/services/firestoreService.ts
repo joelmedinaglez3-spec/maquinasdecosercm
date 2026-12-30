@@ -2,6 +2,7 @@ import {
   collection,
   db,
   deleteDoc,
+  deleteLocalMediaBlob,
   deleteLocalPhotoBlob,
   doc,
   getDocs,
@@ -10,6 +11,7 @@ import {
   OperationType,
   query,
   runTransaction,
+  saveLocalMediaBlob,
   saveLocalPhotoBlob,
   setDoc,
   updateDoc,
@@ -19,6 +21,11 @@ import {
 import {
   Appointment,
   BlockedSlot,
+  BLOG_FIXED_AUTHOR,
+  BlogLead,
+  BlogMediaType,
+  BlogPost,
+  BlogPostCategory,
   CatalogCategory,
   CatalogItem,
   ClientProfile,
@@ -834,3 +841,114 @@ export async function deleteClientWithRelations(clientId: string): Promise<void>
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+export async function saveBlogPost(input: {
+  id?: string;
+  title: string;
+  category: BlogPostCategory;
+  offerPrice?: string;
+  description: string;
+  mediaType: BlogMediaType;
+  mediaFile?: File | null;
+  mediaUrl?: string;
+  existingStoragePath?: string;
+  active: boolean;
+  sortOrder?: number;
+}): Promise<BlogPost> {
+  const id = input.id || `blog_${generateSecureToken(12)}`;
+  const path = `blogPosts/${id}`;
+  try {
+    let mediaStoragePath = input.existingStoragePath;
+    let mediaUrl = input.mediaUrl?.trim() || undefined;
+
+    if (input.mediaFile) {
+      const ext = input.mediaType === 'video' ? 'mp4' : 'jpg';
+      const newStoragePath = `blogPosts/${id}/${generateSecureToken(8)}.${ext}`;
+      if (input.existingStoragePath && input.existingStoragePath !== newStoragePath) {
+        await deleteLocalMediaBlob(input.existingStoragePath).catch(() => {});
+      }
+      const blob =
+        input.mediaType === 'photo'
+          ? await compressImageToBlob(input.mediaFile, 1400, 0.84)
+          : input.mediaFile;
+      await saveLocalMediaBlob(newStoragePath, blob);
+      mediaStoragePath = newStoragePath;
+      mediaUrl = undefined;
+    }
+
+    const payload: BlogPost = {
+      id,
+      title: input.title.trim(),
+      category: input.category,
+      ...(input.offerPrice?.trim() ? { offerPrice: input.offerPrice.trim() } : {}),
+      description: input.description.trim(),
+      mediaType: input.mediaType,
+      ...(mediaStoragePath ? { mediaStoragePath } : {}),
+      ...(mediaUrl ? { mediaUrl } : {}),
+      active: Boolean(input.active),
+      sortOrder: typeof input.sortOrder === 'number' ? input.sortOrder : Date.now(),
+      author: BLOG_FIXED_AUTHOR,
+    };
+
+    await setDoc(doc(db, 'blogPosts', id), payload, { merge: false });
+    return payload;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteBlogPost(post: BlogPost): Promise<void> {
+  const path = `blogPosts/${post.id}`;
+  try {
+    if (post.mediaStoragePath) {
+      await deleteLocalMediaBlob(post.mediaStoragePath).catch(() => {});
+    }
+    await deleteDoc(doc(db, 'blogPosts', post.id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function toggleBlogPostActive(postId: string, active: boolean): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'blogPosts', postId), { active });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `blogPosts/${postId}`);
+  }
+}
+
+export async function registerBlogLead(input: {
+  whatsapp: string;
+  name?: string;
+  source: BlogLead['source'];
+  interestedPostTitle?: string;
+}): Promise<BlogLead> {
+  const cleanPhone = input.whatsapp.trim();
+  const digits = cleanPhone.replace(/\D/g, '');
+  const id = `lead_${digits || generateSecureToken(10)}_${Date.now()}`;
+  const now = new Date().toISOString();
+  const payload: BlogLead = {
+    id,
+    whatsapp: cleanPhone,
+    ...(input.name?.trim() ? { name: input.name.trim() } : {}),
+    source: input.source,
+    ...(input.interestedPostTitle?.trim() ? { interestedPostTitle: input.interestedPostTitle.trim() } : {}),
+    createdAt: now,
+  };
+  try {
+    await setDoc(doc(db, 'blogLeads', id), payload);
+    await createAppNotification({
+      targetRole: 'admin',
+      targetUid: 'admin',
+      type: 'blog_lead',
+      title: input.interestedPostTitle
+        ? `Interés en oferta: ${input.interestedPostTitle}`
+        : 'Nuevo WhatsApp registrado en Blog y Ofertas',
+      message: `${input.name?.trim() ? `${input.name.trim()} · ` : ''}WhatsApp: ${cleanPhone}`,
+    });
+    return payload;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `blogLeads/${id}`);
+  }
+}
+

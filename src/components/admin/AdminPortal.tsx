@@ -19,6 +19,7 @@ import {
   Bell,
   CalendarClock,
   CheckCircle2,
+  Clapperboard,
   ClipboardList,
   Download,
   FileSpreadsheet,
@@ -75,6 +76,7 @@ import {
 } from '../../types';
 import { generateSecureToken, getTodayDateISO, NORMAL_TIME_SLOTS } from '../../utils/scheduling';
 import { PWAInstallButton } from '../PWAInstallButton';
+import { BlogManagerModule } from './BlogManagerModule';
 import { QuotesModule } from './QuotesModule';
 import { ServiceDetailModal } from './ServiceDetailModal';
 
@@ -85,6 +87,7 @@ type AdminTab =
   | 'cotizaciones'
   | 'agenda'
   | 'clientes'
+  | 'blog'
   | 'whatsapp'
   | 'reportes';
 
@@ -132,7 +135,39 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   onAdminLogout,
   onExitToHome,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminTab>('portal');
+  const [activeTab, setActiveTabState] = useState<AdminTab>('portal');
+  const setActiveTab = (nextTab: AdminTab) => {
+    setActiveTabState((prev) => {
+      if (prev !== nextTab && typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', nextTab);
+        window.history.pushState({ ...(window.history.state || {}), cmView: 'admin', cmAdminTab: nextTab }, '', url.toString());
+      }
+      return nextTab;
+    });
+  };
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const tab = event.state?.cmAdminTab;
+      if (
+        tab === 'portal' ||
+        tab === 'seguimiento' ||
+        tab === 'estados' ||
+        tab === 'cotizaciones' ||
+        tab === 'agenda' ||
+        tab === 'clientes' ||
+        tab === 'blog' ||
+        tab === 'whatsapp' ||
+        tab === 'reportes'
+      ) {
+        setActiveTabState(tab);
+      } else {
+        setActiveTabState('portal');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Live Firestore state
@@ -522,6 +557,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     { id: 'cotizaciones', label: 'Cotizaciones', icon: <FileSpreadsheet className="w-4 h-4" /> },
     { id: 'agenda', label: 'Agenda y bloqueos', icon: <CalendarClock className="w-4 h-4" /> },
     { id: 'clientes', label: 'Clientes', icon: <Users className="w-4 h-4" /> },
+    { id: 'blog', label: 'Blog y ofertas', icon: <Clapperboard className="w-4 h-4" /> },
     { id: 'whatsapp', label: 'WhatsApp y avisos', icon: <MessageSquare className="w-4 h-4" /> },
     { id: 'reportes', label: 'Reportes y finanzas', icon: <BarChart3 className="w-4 h-4" /> },
   ];
@@ -1257,6 +1293,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
           {/* =============================================================== */}
           {/* TAB 7: WHATSAPP Y NOTIFICACIONES EN TIEMPO REAL */}
+          {/* =============================================================== */}
+          {/* TAB: BLOG Y OFERTAS (REELS) PRIVADO ADMIN                       */}
+          {/* =============================================================== */}
+          {activeTab === 'blog' && <BlogManagerModule />}
+
           {/* =============================================================== */}
           {activeTab === 'whatsapp' && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

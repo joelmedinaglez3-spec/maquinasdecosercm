@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowRight, Check, Copy, Lock, Share2, ShieldCheck, Wrench } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
+import { BlogOffersBanner } from './BlogOffersBanner';
 
 interface LandingPageProps {
   onOpenAdmin: () => void;
   onOpenClient: () => void;
+  onOpenBlog: () => void;
 }
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAdmin, onOpenClient }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAdmin, onOpenClient, onOpenBlog }) => {
   const [copiedLink, setCopiedLink] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
 
@@ -60,6 +62,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAdmin, onOpenCli
             <a href="#accesos" className="hover:text-[#F3D878] transition-colors whitespace-nowrap shrink-0">
               Portales
             </a>
+            <button
+              type="button"
+              onClick={onOpenBlog}
+              className="hover:text-[#F3D878] transition-colors whitespace-nowrap shrink-0"
+            >
+              Ofertas y Reels
+            </button>
             <a href="#compartir" className="hover:text-[#F3D878] transition-colors whitespace-nowrap shrink-0">
               Compartir
             </a>
@@ -211,6 +220,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAdmin, onOpenCli
           </div>
         </section>
 
+        {/* Prominent Blog & Offers Reels Banner */}
+        <BlogOffersBanner variant="landing" onOpenBlog={onOpenBlog} />
+
         {/* Capabilities Strip */}
         <section id="especialidades" className="border-t border-[#D4AF37]/15 bg-[#0A0A0E] py-16">
           <div className="mx-auto max-w-7xl px-6 space-y-10">
@@ -298,6 +310,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAdmin, onOpenCli
         <div className="mx-auto max-w-7xl px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           <span>© {new Date().getFullYear()} Máquinas de Coser CM – Talleres Medina. Experiencia desde 1999.</span>
           <div className="flex items-center gap-6">
+            <button type="button" onClick={onOpenBlog} className="hover:text-[#E5C158] transition-colors">
+              Ofertas y Reels
+            </button>
             <button type="button" onClick={onOpenClient} className="hover:text-[#E5C158] transition-colors">
               Portal de Clientes
             </button>

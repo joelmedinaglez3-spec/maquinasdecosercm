@@ -184,7 +184,27 @@ export const ServiceDetailModal: React.FC<ServiceDetailModalProps> = ({
 
       await updateServiceOrderAdmin(service, updates, statusNote.trim() || `Actualización de expediente (#${service.serviceNumber}).`);
       setStatusNote('');
-      setFeedback('Cambios guardados y reflejados en tiempo real en el portal del cliente.');
+
+      const autoStages = new Set<ServiceStage>(['Máquina recibida', 'Solicitud recibida', 'En revisión']);
+      if (status !== service.status && autoStages.has(status)) {
+        const updatedSnapshot: ServiceOrder = { ...service, ...updates };
+        const msg = buildWhatsappMessage('maquina_recibida', updatedSnapshot, { total });
+        setWaTemplate('maquina_recibida');
+        setWaText(msg);
+        const result = await dispatchWhatsappMessage({
+          adminBearerToken,
+          to: service.clientPhone,
+          message: msg,
+        });
+        setWaFeedback({ detail: result.detail, waMeUrl: result.waMeUrl, sent: result.sent });
+        setFeedback(
+          result.sent
+            ? 'Cambios guardados y WhatsApp enviado automáticamente al cliente (máquina recibida y en análisis).'
+            : 'Cambios guardados y WhatsApp preparado para confirmar que recibiste la máquina y la estás analizando.',
+        );
+      } else {
+        setFeedback('Cambios guardados y reflejados en tiempo real en el portal del cliente.');
+      }
     } finally {
       setSaving(false);
     }

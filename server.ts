@@ -349,6 +349,139 @@ async function startServer() {
     }
   });
 
+  // Public rate-limited helper to auto-send fixed "machine received & analyzing" WhatsApp via Meta Cloud API when configured
+  const publicWaAttempts = new Map<string, { count: number; resetAt: number }>();
+  const isPublicWaRateLimited = (ip: string): boolean => {
+    const entry = publicWaAttempts.get(ip);
+    if (!entry) return false;
+    if (Date.now() > entry.resetAt) {
+      publicWaAttempts.delete(ip);
+      return false;
+    }
+    return entry.count >= 8;
+  };
+  const recordPublicWaHit = (ip: string): void => {
+    const now = Date.now();
+    const entry = publicWaAttempts.get(ip);
+    if (!entry || now > entry.resetAt) {
+      publicWaAttempts.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 });
+    } else {
+      entry.count += 1;
+    }
+  };
+
+  const sendCloudWhatsappText = async (toDigits: string, bodyText: string) => {
+    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+    const apiVersion = (process.env.WHATSAPP_API_VERSION || 'v21.0').replace(/[^a-zA-Z0-9.]/g, '');
+    if (!accessToken || !phoneNumberId) {
+      return { configured: false, sent: false };
+    }
+    const endpoint = `https://graph.facebook.com/${apiVersion}/${encodeURIComponent(phoneNumberId)}/messages`;
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: toDigits,
+        type: 'text',
+        text: { preview_url: true, body: bodyText },
+      }),
+    });
+    return { configured: true, sent: response.ok };
+  };
+
+  app.post('/api/whatsapp/auto-notify-received', async (req, res) => {
+    const ip = getClientIp(req);
+    if (isPublicWaRateLimited(ip)) {
+      res.status(429).json({ configured: false, sent: false, error: 'Demasiadas solicitudes.' });
+      return;
+    }
+    recordPublicWaHit(ip);
+
+    const { to, clientName, serviceNumber, machineBrand, machineType, portalUrl } = req.body ?? {};
+    if (typeof to !== 'string') {
+      res.status(400).json({ configured: false, sent: false });
+      return;
+    }
+    const digits = to.replace(/\D/g, '');
+    const normalized = digits.length === 10 ? `52${digits}` : digits;
+    if (normalized.length < 10 || normalized.length > 15) {
+      res.status(400).json({ configured: false, sent: false });
+      return;
+    }
+
+    const safeName = typeof clientName === 'string' ? clientName.trim().slice(0, 80) : 'Cliente';
+    const safeNum = typeof serviceNumber === 'number' || typeof serviceNumber === 'string' ? String(serviceNumber).slice(0, 12) : '';
+    const safeBrand = typeof machineBrand === 'string' ? machineBrand.trim().slice(0, 50) : '';
+    const safeType = typeof machineType === 'string' ? machineType.trim().slice(0, 50) : '';
+    const safeUrl = typeof portalUrl === 'string' && /^https?:\/\//.test(portalUrl) ? portalUrl.slice(0, 300) : '';
+
+    const message =
+      `Hola ${safeName}, te saludamos de Máquinas de Coser CM – Talleres Medina` +
+      (safeNum ? ` (Servicio #${safeNum}` : '') +
+      (safeBrand || safeType ? ` · ${safeBrand} ${safeType}` : '') +
+      (safeNum ? ')' : '') +
+      `.\n\nConfirmamos que ya recibimos tu máquina y estamos analizando la situación para darte un diagnóstico preciso y tu cotización.` +
+      (safeUrl ? ` Seguimiento en tiempo real: ${safeUrl}` : '');
+
+    try {
+      const result = await sendCloudWhatsappText(normalized, message);
+      res.json(result);
+    } catch {
+      res.json({ configured: true, sent: false });
+    }
+  });
+
+  // Forwards Blog/Offers WhatsApp registration ONLY to admin's server-side number (never exposed to browser)
+  app.post('/api/whatsapp/notify-admin-lead', async (req, res) => {
+    const ip = getClientIp(req);
+    if (isPublicWaRateLimited(ip)) {
+      res.status(429).json({ configured: false, sent: false });
+      return;
+    }
+    recordPublicWaHit(ip);
+
+    const { whatsapp, name, interestedPostTitle } = req.body ?? {};
+    if (typeof whatsapp !== 'string') {
+      res.status(400).json({ configured: false, sent: false });
+      return;
+    }
+    const leadDigits = whatsapp.replace(/\D/g, '');
+    if (leadDigits.length < 10 || leadDigits.length > 15) {
+      res.status(400).json({ configured: false, sent: false });
+      return;
+    }
+
+    const adminNumber = (process.env.ADMIN_WHATSAPP_NUMBER || '').replace(/\D/g, '');
+    const normalizedAdmin = adminNumber.length === 10 ? `52${adminNumber}` : adminNumber;
+    if (normalizedAdmin.length < 10) {
+      res.json({ configured: false, sent: false });
+      return;
+    }
+
+    const safeName = typeof name === 'string' && name.trim() ? name.trim().slice(0, 80) : 'Visitante';
+    const safeOffer =
+      typeof interestedPostTitle === 'string' && interestedPostTitle.trim()
+        ? `\nOferta de interés: ${interestedPostTitle.trim().slice(0, 120)}`
+        : '';
+    const msg =
+      `Nuevo registro privado en Blog y Ofertas – Talleres Medina.\n` +
+      `Nombre: ${safeName}\nWhatsApp del cliente: ${leadDigits}${safeOffer}`;
+
+    try {
+      const result = await sendCloudWhatsappText(normalizedAdmin, msg);
+      res.json(result);
+    } catch {
+      res.json({ configured: true, sent: false });
+    }
+  });
+
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

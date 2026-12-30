@@ -44,7 +44,7 @@ import {
   uploadServicePhoto,
 } from '../../services/firestoreService';
 import { buildSecurePortalUrl, generateServicePdf } from '../../services/pdfService';
-import { buildWaMeLink } from '../../services/whatsappService';
+import { buildWaMeLink, tryAutoNotifyClientReceived } from '../../services/whatsappService';
 import {
   AppNotification,
   BlockedSlot,
@@ -65,12 +65,14 @@ import {
   getTodayDateISO,
   getTomorrowDateISO,
 } from '../../utils/scheduling';
+import { BlogOffersBanner } from '../BlogOffersBanner';
 import { PWAInstallButton } from '../PWAInstallButton';
 
 interface ClientPortalProps {
   qrServiceId?: string | null;
   qrToken?: string | null;
   onBackHome: () => void;
+  onOpenBlog: () => void;
 }
 
 interface ClientSession {
@@ -119,6 +121,7 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   qrServiceId,
   qrToken,
   onBackHome,
+  onOpenBlog,
 }) => {
   const [clientSession, setClientSession] = useState<ClientSession | null>(loadClientSession);
   const [loginName, setLoginName] = useState('');
@@ -143,8 +146,30 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
   const [regPremiumOptIn, setRegPremiumOptIn] = useState<boolean | null>(null);
   const [regSubmitting, setRegSubmitting] = useState(false);
 
-  // Portal Navigation
-  const [view, setView] = useState<'seguimiento' | 'solicitar' | 'maquinas'>('seguimiento');
+  // Portal Navigation (synced with browser history so Back steps one tab back)
+  const [view, setViewState] = useState<'seguimiento' | 'solicitar' | 'maquinas'>('seguimiento');
+  const setView = (nextView: 'seguimiento' | 'solicitar' | 'maquinas') => {
+    setViewState((prev) => {
+      if (prev !== nextView && typeof window !== 'undefined') {
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', nextView);
+        window.history.pushState({ ...(window.history.state || {}), cmView: 'client', cmClientTab: nextView }, '', url.toString());
+      }
+      return nextView;
+    });
+  };
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const tab = event.state?.cmClientTab;
+      if (tab === 'seguimiento' || tab === 'solicitar' || tab === 'maquinas') {
+        setViewState(tab);
+      } else {
+        setViewState('seguimiento');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
   const [activeServiceId, setActiveServiceId] = useState<string | null>(qrServiceId || null);
 
   // Selected service details (authorized photos + history + QR)
@@ -545,6 +570,9 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
         }
       }
 
+      // Attempt automatic WhatsApp notification ("recibimos tu máquina y estamos analizando la situación")
+      void tryAutoNotifyClientReceived(order);
+
       setReqCreatedOrder(order);
       setActiveServiceId(order.id);
       setReqFault('');
@@ -623,6 +651,9 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
           </div>
         </section>
 
+        {/* Eye-catching Offers & Reels Blog Banner (More prominent inside Client Portal) */}
+        <BlogOffersBanner variant="client" onOpenBlog={onOpenBlog} />
+
         {/* STEP A: Phone + Name Only Client Access */}
         {!clientSession && (
           <section className="mx-auto max-w-lg rounded-2xl border border-[#D4AF37]/30 bg-[#0D0D13] p-6 sm:p-8 space-y-6">
@@ -660,9 +691,12 @@ export const ClientPortal: React.FC<ClientPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#D8D0BE] mb-1">
-                  Número de teléfono
+                <label className="block text-xs font-semibold text-[#D8D0BE] mb-0.5">
+                  Número
                 </label>
+                <p className="text-xs font-semibold text-[#F3D878] mb-1.5">
+                  Registrarse con número de WhatsApp
+                </p>
                 <input
                   type="tel"
                   required

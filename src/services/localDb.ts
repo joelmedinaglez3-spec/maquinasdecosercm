@@ -201,6 +201,79 @@ export async function deleteLocalPhotoBlob(storagePath: string): Promise<void> {
   await idbDeletePhoto(storagePath);
 }
 
+const mediaUrlCache = new Map<string, string>();
+
+export async function saveLocalMediaBlob(storagePath: string, blob: Blob): Promise<string> {
+  const prev = mediaUrlCache.get(storagePath);
+  if (prev && prev.startsWith('blob:')) {
+    try {
+      URL.revokeObjectURL(prev);
+    } catch {
+      // Ignore revoke errors
+    }
+  }
+  const database = await openMediaDb();
+  if (database) {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = database.transaction(IDB_STORE, 'readwrite');
+        const store = tx.objectStore(IDB_STORE);
+        store.put(blob, storagePath);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+  const objectUrl = URL.createObjectURL(blob);
+  mediaUrlCache.set(storagePath, objectUrl);
+  return objectUrl;
+}
+
+export async function getLocalMediaUrl(storagePath: string): Promise<string | null> {
+  if (mediaUrlCache.has(storagePath)) return mediaUrlCache.get(storagePath)!;
+  if (photoCache.has(storagePath)) return photoCache.get(storagePath)!;
+  const database = await openMediaDb();
+  if (!database) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = database.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(storagePath);
+      req.onsuccess = () => {
+        const result = req.result;
+        if (result instanceof Blob) {
+          const objectUrl = URL.createObjectURL(result);
+          mediaUrlCache.set(storagePath, objectUrl);
+          resolve(objectUrl);
+        } else if (typeof result === 'string' && result) {
+          photoCache.set(storagePath, result);
+          resolve(result);
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function deleteLocalMediaBlob(storagePath: string): Promise<void> {
+  const cached = mediaUrlCache.get(storagePath);
+  if (cached && cached.startsWith('blob:')) {
+    try {
+      URL.revokeObjectURL(cached);
+    } catch {
+      // Ignore revoke errors
+    }
+  }
+  mediaUrlCache.delete(storagePath);
+  await idbDeletePhoto(storagePath);
+}
+
 // =========================================================================
 // Structured Collection Storage (localStorage + real-time listeners)
 // =========================================================================
@@ -278,18 +351,28 @@ function readCollection(colPath: string): CollectionMap {
 
 function writeCollection(colPath: string, map: CollectionMap): void {
   const isPhotos = colPath.endsWith('/photos');
+  const isBlogPosts = colPath === 'blogPosts';
   let toPersist = map;
-  if (isPhotos) {
+  if (isPhotos || isBlogPosts) {
     const slim: CollectionMap = {};
     for (const [id, data] of Object.entries(map)) {
       const copy = { ...data };
       if (
+        isPhotos &&
         typeof copy.storagePath === 'string' &&
         typeof copy.imageUrl === 'string' &&
         copy.imageUrl.startsWith('data:')
       ) {
         photoCache.set(copy.storagePath, copy.imageUrl);
         copy.imageUrl = '';
+      }
+      if (
+        isBlogPosts &&
+        typeof copy.mediaStoragePath === 'string' &&
+        typeof copy.mediaUrl === 'string' &&
+        (copy.mediaUrl.startsWith('data:') || copy.mediaUrl.startsWith('blob:'))
+      ) {
+        copy.mediaUrl = '';
       }
       slim[id] = copy;
     }

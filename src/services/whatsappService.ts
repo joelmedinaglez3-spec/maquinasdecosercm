@@ -3,6 +3,7 @@ import { buildSecurePortalUrl } from './pdfService';
 
 export type WhatsappTemplateKey =
   | 'solicitud_recibida'
+  | 'maquina_recibida'
   | 'servicio_aceptado'
   | 'servicio_rechazado'
   | 'cotizacion_disponible'
@@ -16,7 +17,8 @@ export type WhatsappTemplateKey =
   | 'garantia_conformidad';
 
 export const WHATSAPP_TEMPLATE_LABELS: Record<WhatsappTemplateKey, string> = {
-  solicitud_recibida: 'Solicitud recibida',
+  solicitud_recibida: 'Solicitud recibida (en análisis)',
+  maquina_recibida: 'Máquina recibida (en análisis)',
   servicio_aceptado: 'Servicio aceptado',
   servicio_rechazado: 'Servicio rechazado',
   cotizacion_disponible: 'Cotización disponible',
@@ -39,7 +41,8 @@ export function buildWhatsappMessage(
   const header = `Hola ${service.clientName}, te saludamos de Máquinas de Coser CM – Talleres Medina (Servicio #${service.serviceNumber} · ${service.machineBrand} ${service.machineType}).`;
 
   const bodies: Record<WhatsappTemplateKey, string> = {
-    solicitud_recibida: `Hemos recibido tu solicitud de servicio correctamente. Puedes seguir tu avance en tiempo real desde tu portal seguro: ${portalUrl}`,
+    solicitud_recibida: `Hemos recibido tu solicitud y estamos analizando la situación de tu máquina. En cuanto tengamos el diagnóstico te avisaremos por este medio. Seguimiento en tiempo real: ${portalUrl}`,
+    maquina_recibida: `Confirmamos que ya recibimos tu máquina y estamos analizando la situación para darte un diagnóstico preciso y tu cotización. Consulta el avance en tiempo real aquí: ${portalUrl}`,
     servicio_aceptado: `Tu solicitud de servicio ha sido aceptada por nuestro equipo técnico. Consulta el seguimiento aquí: ${portalUrl}`,
     servicio_rechazado: `Lamentamos informarte que tu solicitud no pudo ser aceptada${extra?.reason ? `: ${extra.reason}` : '.'} Más detalles en: ${portalUrl}`,
     cotizacion_disponible: `Tu cotización ya está disponible${extra?.total ? ` por un total de $${extra.total.toFixed(2)} MXN` : ''}. Ingresa a tu portal para descargar el PDF y autorizar el servicio: ${portalUrl}`,
@@ -101,14 +104,14 @@ export async function dispatchWhatsappMessage(params: {
           configured: true,
           messageId: data.messageId,
           waMeUrl,
-          detail: 'Mensaje enviado mediante WhatsApp Business Cloud API.',
+          detail: 'Mensaje enviado automáticamente mediante WhatsApp Business Cloud API.',
         };
       }
       return {
         sent: false,
         configured: Boolean(data.configured),
         waMeUrl,
-        detail: data.reason || data.error || 'Mensaje preparado para envío manual mediante enlace oficial de WhatsApp.',
+        detail: data.reason || data.error || 'Mensaje preparado para envío directo mediante WhatsApp.',
       };
     } catch {
       // Fallback to manual WhatsApp link
@@ -122,3 +125,59 @@ export async function dispatchWhatsappMessage(params: {
     detail: 'Mensaje preparado. Haz clic en "Abrir WhatsApp" para enviarlo directamente.',
   };
 }
+
+export async function tryAutoNotifyClientReceived(
+  service: ServiceOrder,
+): Promise<{ sent: boolean; configured: boolean; waMeUrl: string }> {
+  const message = buildWhatsappMessage('maquina_recibida', service);
+  const waMeUrl = buildWaMeLink(service.clientPhone, message);
+  try {
+    const res = await fetch('/api/whatsapp/auto-notify-received', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        to: service.clientPhone,
+        clientName: service.clientName,
+        serviceNumber: service.serviceNumber,
+        machineBrand: service.machineBrand,
+        machineType: service.machineType,
+        portalUrl: buildSecurePortalUrl(service),
+      }),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return { sent: false, configured: false, waMeUrl };
+    }
+    const data = (await res.json()) as { sent?: boolean; configured?: boolean };
+    return { sent: Boolean(data.sent), configured: Boolean(data.configured), waMeUrl };
+  } catch {
+    return { sent: false, configured: false, waMeUrl };
+  }
+}
+
+export async function tryNotifyAdminBlogLead(params: {
+  whatsapp: string;
+  name?: string;
+  interestedPostTitle?: string;
+}): Promise<{ sent: boolean; configured: boolean }> {
+  try {
+    const res = await fetch('/api/whatsapp/notify-admin-lead', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        whatsapp: params.whatsapp,
+        name: params.name?.trim() || '',
+        interestedPostTitle: params.interestedPostTitle?.trim() || '',
+      }),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return { sent: false, configured: false };
+    }
+    const data = (await res.json()) as { sent?: boolean; configured?: boolean };
+    return { sent: Boolean(data.sent), configured: Boolean(data.configured) };
+  } catch {
+    return { sent: false, configured: false };
+  }
+}
+

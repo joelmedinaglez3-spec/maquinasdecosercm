@@ -291,3 +291,44 @@ export type PdfDocumentType =
   | 'garantia'
   | 'conformidad'
   | 'reporte_historial';
+
+export type BlogPostCategory =
+  | 'equipo_venta'
+  | 'servicio_oferta'
+  | 'refaccion_oferta'
+  | 'tip_taller';
+
+export const BLOG_CATEGORY_LABELS: Record<BlogPostCategory, string> = {
+  equipo_venta: 'Equipo en venta',
+  servicio_oferta: 'Servicio en oferta',
+  refaccion_oferta: 'Refacción en oferta',
+  tip_taller: 'Tip del taller',
+};
+
+export type BlogMediaType = 'photo' | 'video';
+
+export const BLOG_FIXED_AUTHOR = 'Hecho por talleres Medina' as const;
+
+export interface BlogPost {
+  id: string;
+  title: string;
+  category: BlogPostCategory;
+  offerPrice?: string;
+  description: string;
+  mediaType: BlogMediaType;
+  mediaStoragePath?: string;
+  mediaUrl?: string;
+  active: boolean;
+  sortOrder: number;
+  author: typeof BLOG_FIXED_AUTHOR;
+}
+
+export interface BlogLead {
+  id: string;
+  whatsapp: string;
+  name?: string;
+  source: 'landing' | 'client_portal' | 'blog';
+  interestedPostTitle?: string;
+  createdAt: string;
+}
+
