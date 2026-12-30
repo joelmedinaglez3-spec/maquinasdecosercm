@@ -69,7 +69,7 @@ export async function dispatchWhatsappMessage(params: {
 }): Promise<{ sent: boolean; configured: boolean; messageId?: string; waMeUrl: string; detail: string }> {
   const waMeUrl = buildWaMeLink(params.to, params.message);
 
-  if (params.adminBearerToken) {
+  if (params.adminBearerToken && !params.adminBearerToken.startsWith('local.')) {
     try {
       const res = await fetch('/api/whatsapp/send', {
         method: 'POST',
@@ -79,6 +79,15 @@ export async function dispatchWhatsappMessage(params: {
         },
         body: JSON.stringify({ to: params.to, message: params.message }),
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        return {
+          sent: false,
+          configured: false,
+          waMeUrl,
+          detail: 'Mensaje preparado. Haz clic en "Abrir WhatsApp" para enviarlo directamente.',
+        };
+      }
       const data = (await res.json()) as {
         configured?: boolean;
         sent?: boolean;

@@ -330,12 +330,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!adminBearerToken) return;
+    if (!adminBearerToken || adminBearerToken.startsWith('local.')) return;
     fetch('/api/whatsapp/status', {
       headers: { Authorization: `Bearer ${adminBearerToken}` },
     })
-      .then((r) => r.json())
-      .then((data: { configured?: boolean; provider?: string }) => {
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { configured?: boolean; provider?: string } | null) => {
+        if (!data) return;
         setWaApiStatus({
           configured: Boolean(data.configured),
           provider: data.provider || 'Enlace directo wa.me (manual)',
