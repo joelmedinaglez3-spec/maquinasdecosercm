@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
+  db,
   doc,
+  handleFirestoreError,
   limit,
   onSnapshot,
+  OperationType,
   orderBy,
   query,
   updateDoc,
   where,
-} from 'firebase/firestore';
-import { User, signOut } from 'firebase/auth';
+} from '../../services/localDb';
 import {
   AlertTriangle,
   Award,
@@ -33,7 +35,6 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from '../../firebase';
 import {
   createBlockedSlot,
   createExpense,
@@ -88,8 +89,9 @@ type AdminTab =
   | 'reportes';
 
 interface AdminPortalProps {
-  firebaseUser: User;
+  adminUsername?: string;
   adminBearerToken: string | null;
+  onAdminLogout: () => void;
   onExitToHome: () => void;
 }
 
@@ -125,8 +127,9 @@ const FINISHED_STATUSES = new Set([
 ]);
 
 export const AdminPortal: React.FC<AdminPortalProps> = ({
-  firebaseUser,
+  adminUsername,
   adminBearerToken,
+  onAdminLogout,
   onExitToHome,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('portal');
@@ -551,7 +554,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
         <div className="p-4 border-t border-neutral-200 space-y-2">
           <PWAInstallButton variant="light" />
-          <p className="text-[11px] text-neutral-500 truncate">{firebaseUser.email}</p>
+          <p className="text-[11px] text-neutral-500 truncate">{adminUsername || 'Administrador técnico'}</p>
           <div className="flex gap-2">
             <button
               type="button"
@@ -562,7 +565,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => void signOut(auth)}
+              onClick={onAdminLogout}
               className="inline-flex items-center justify-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -1060,7 +1063,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         date: blockDate,
                         timeSlot: blockSlot,
                         reason: blockReason,
-                        createdByUid: firebaseUser.uid,
+                        createdByUid: 'admin',
                       }).then(() => setBlockReason(''))
                     }
                     className="w-full rounded-lg bg-neutral-950 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800"

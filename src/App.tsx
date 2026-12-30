@@ -1,6 +1,4 @@
-import React, { useEffect, useState } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
-import { ADMIN_EMAIL, auth } from './firebase';
+import { useState } from 'react';
 import { AdminLoginGate } from './components/admin/AdminLoginGate';
 import { AdminPortal } from './components/admin/AdminPortal';
 import { ClientPortal } from './components/client/ClientPortal';
@@ -31,19 +29,9 @@ export default function App() {
   const [qrServiceId] = useState<string | null>(initialRoute.sid);
   const [qrToken] = useState<string | null>(initialRoute.token);
 
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-
   // Admin server Bearer token held strictly in memory (never localStorage)
   const [adminBearerToken, setAdminBearerToken] = useState<string | null>(null);
-
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setFirebaseUser(user);
-      setAuthReady(true);
-    });
-    return unsub;
-  }, []);
+  const [adminUsername, setAdminUsername] = useState<string>('');
 
   const navigateTo = (target: PortalView) => {
     setView(target);
@@ -63,39 +51,34 @@ export default function App() {
     }
   };
 
-  const isFirebaseAdmin =
-    firebaseUser !== null &&
-    firebaseUser.emailVerified &&
-    firebaseUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
-
   return (
     <ErrorBoundary>
       <OfflineIndicator />
 
-      {!authReady ? (
-        <div className="min-h-screen bg-[#060608] text-[#D4AF37] flex items-center justify-center text-sm font-medium">
-          Iniciando plataforma Máquinas de Coser CM – Talleres Medina...
-        </div>
-      ) : view === 'landing' ? (
+      {view === 'landing' ? (
         <LandingPage onOpenAdmin={() => navigateTo('admin')} onOpenClient={() => navigateTo('client')} />
       ) : view === 'client' ? (
         <ClientPortal
-          firebaseUser={firebaseUser}
           qrServiceId={qrServiceId}
           qrToken={qrToken}
           onBackHome={() => navigateTo('landing')}
         />
-      ) : adminBearerToken && isFirebaseAdmin && firebaseUser ? (
+      ) : adminBearerToken ? (
         <AdminPortal
-          firebaseUser={firebaseUser}
+          adminUsername={adminUsername}
           adminBearerToken={adminBearerToken}
+          onAdminLogout={() => {
+            setAdminBearerToken(null);
+            setAdminUsername('');
+          }}
           onExitToHome={() => navigateTo('landing')}
         />
       ) : (
         <AdminLoginGate
-          firebaseUser={firebaseUser}
-          bearerToken={adminBearerToken}
-          onBearerToken={(token) => setAdminBearerToken(token)}
+          onBearerToken={(token, username) => {
+            setAdminBearerToken(token);
+            setAdminUsername(username);
+          }}
           onBack={() => navigateTo('landing')}
         />
       )}

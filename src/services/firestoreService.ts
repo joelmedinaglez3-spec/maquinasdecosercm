@@ -1,18 +1,21 @@
 import {
   collection,
+  db,
   deleteDoc,
+  deleteLocalPhotoBlob,
   doc,
   getDocs,
+  handleFirestoreError,
   limit,
+  OperationType,
   query,
   runTransaction,
+  saveLocalPhotoBlob,
   setDoc,
   updateDoc,
   where,
   writeBatch,
-} from 'firebase/firestore';
-import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { db, handleFirestoreError, OperationType, storage } from '../firebase';
+} from './localDb';
 import {
   Appointment,
   BlockedSlot,
@@ -396,9 +399,7 @@ export async function uploadServicePhoto(params: {
   const path = `services/${params.service.id}/photos/${photoId}`;
   try {
     const compressed = await compressImageToBlob(params.file);
-    const storageRef = ref(storage, storagePath);
-    await uploadBytes(storageRef, compressed, { contentType: 'image/jpeg' });
-    const imageUrl = await getDownloadURL(storageRef);
+    const imageUrl = await saveLocalPhotoBlob(storagePath, compressed);
     const now = new Date().toISOString();
     const photoDoc: ServicePhoto = {
       id: photoId,
@@ -432,9 +433,9 @@ export async function deleteServicePhoto(serviceId: string, photo: ServicePhoto)
   const path = `services/${serviceId}/photos/${photo.id}`;
   try {
     try {
-      await deleteObject(ref(storage, photo.storagePath));
+      await deleteLocalPhotoBlob(photo.storagePath);
     } catch {
-      // Storage object might already be deleted
+      // Media object might already be deleted
     }
     await deleteDoc(doc(db, 'services', serviceId, 'photos', photo.id));
   } catch (err) {
@@ -785,9 +786,9 @@ export async function deleteServiceWithRelations(serviceId: string): Promise<voi
       const data = pDoc.data() as ServicePhoto;
       if (data.storagePath) {
         try {
-          await deleteObject(ref(storage, data.storagePath));
+          await deleteLocalPhotoBlob(data.storagePath);
         } catch {
-          // Ignore already removed storage files
+          // Ignore already removed local media files
         }
       }
     }

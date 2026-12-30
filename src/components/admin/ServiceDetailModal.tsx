@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
+import {
+  collection,
+  db,
+  handleFirestoreError,
+  onSnapshot,
+  OperationType,
+  orderBy,
+  query,
+} from '../../services/localDb';
 import QRCode from 'qrcode';
 import {
   Camera,
@@ -16,7 +24,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../../firebase';
 import {
   deleteServicePhoto,
   togglePhotoVisibility,

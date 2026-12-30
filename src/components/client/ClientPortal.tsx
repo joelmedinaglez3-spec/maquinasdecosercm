@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { User } from 'firebase/auth';
-import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import {
+  collection,
+  db,
+  doc,
+  getDoc,
+  handleFirestoreError,
+  limit,
+  onSnapshot,
+  OperationType,
+  orderBy,
+  query,
+  where,
+} from '../../services/localDb';
 import QRCode from 'qrcode';
 import {
   ArrowLeft,
@@ -22,7 +33,6 @@ import {
   Shield,
   Wrench,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../../firebase';
 import {
   createMachineRecord,
   createServiceOrderTransaction,
@@ -58,7 +68,6 @@ import {
 import { PWAInstallButton } from '../PWAInstallButton';
 
 interface ClientPortalProps {
-  firebaseUser: User | null;
   qrServiceId?: string | null;
   qrToken?: string | null;
   onBackHome: () => void;
