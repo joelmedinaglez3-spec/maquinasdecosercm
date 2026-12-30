@@ -51,37 +51,61 @@ export default function App() {
     }
   };
 
+  const isLightView = view === 'admin';
+
   return (
     <ErrorBoundary>
-      <OfflineIndicator />
+      <div className="min-h-screen flex flex-col">
+        <OfflineIndicator />
 
-      {view === 'landing' ? (
-        <LandingPage onOpenAdmin={() => navigateTo('admin')} onOpenClient={() => navigateTo('client')} />
-      ) : view === 'client' ? (
-        <ClientPortal
-          qrServiceId={qrServiceId}
-          qrToken={qrToken}
-          onBackHome={() => navigateTo('landing')}
-        />
-      ) : adminBearerToken ? (
-        <AdminPortal
-          adminUsername={adminUsername}
-          adminBearerToken={adminBearerToken}
-          onAdminLogout={() => {
-            setAdminBearerToken(null);
-            setAdminUsername('');
-          }}
-          onExitToHome={() => navigateTo('landing')}
-        />
-      ) : (
-        <AdminLoginGate
-          onBearerToken={(token, username) => {
-            setAdminBearerToken(token);
-            setAdminUsername(username);
-          }}
-          onBack={() => navigateTo('landing')}
-        />
-      )}
+        <div className="flex-1 flex flex-col">
+          {view === 'landing' ? (
+            <LandingPage onOpenAdmin={() => navigateTo('admin')} onOpenClient={() => navigateTo('client')} />
+          ) : view === 'client' ? (
+            <ClientPortal
+              qrServiceId={qrServiceId}
+              qrToken={qrToken}
+              onBackHome={() => navigateTo('landing')}
+            />
+          ) : adminBearerToken ? (
+            <AdminPortal
+              adminUsername={adminUsername}
+              adminBearerToken={adminBearerToken}
+              onAdminLogout={() => {
+                setAdminBearerToken(null);
+                setAdminUsername('');
+              }}
+              onExitToHome={() => navigateTo('landing')}
+            />
+          ) : (
+            <AdminLoginGate
+              onBearerToken={(token, username) => {
+                setAdminBearerToken(token);
+                setAdminUsername(username);
+              }}
+              onBack={() => navigateTo('landing')}
+            />
+          )}
+        </div>
+
+        <footer
+          className={`w-full border-t px-4 py-3 text-center text-xs ${
+            isLightView
+              ? 'border-neutral-200 bg-white text-neutral-600'
+              : 'border-[#D4AF37]/20 bg-[#060608] text-[#B3AA95]'
+          }`}
+        >
+          Sitio creado por <span className="font-semibold">Joel Medina</span> ·{' '}
+          <a
+            href="mailto:alfredo.megon@gmail.com"
+            className={`underline-offset-2 hover:underline ${
+              isLightView ? 'text-neutral-800 hover:text-neutral-950' : 'text-[#E5C158] hover:text-[#F3D878]'
+            }`}
+          >
+            alfredo.megon@gmail.com
+          </a>
+        </footer>
+      </div>
     </ErrorBoundary>
   );
 }
