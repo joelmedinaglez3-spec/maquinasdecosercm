@@ -41,16 +41,54 @@ function loadClaim(): StoredAdminClaim | null {
   return null;
 }
 
-function saveClaim(claim: StoredAdminClaim): void {
-  cachedClaim = claim;
+function saveClaimExclusive(claim: StoredAdminClaim): boolean {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-    fs.writeFileSync(CLAIM_FILE, JSON.stringify(claim, null, 2), { mode: 0o600 });
-  } catch {
-    // Fallback to memory only if read-only filesystem
+    fs.writeFileSync(CLAIM_FILE, JSON.stringify(claim, null, 2), { mode: 0o600, flag: 'wx' });
+    cachedClaim = claim;
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') {
+      return false;
+    }
+    if (cachedClaim) return false;
+    cachedClaim = claim;
+    return true;
   }
+}
+
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILED_ATTEMPTS = 5;
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function getClientIp(req: express.Request): string {
+  return (req.ip || req.socket?.remoteAddress || 'unknown').toString();
+}
+
+function isRateLimited(ip: string): boolean {
+  const entry = loginAttempts.get(ip);
+  if (!entry) return false;
+  if (Date.now() > entry.resetAt) {
+    loginAttempts.delete(ip);
+    return false;
+  }
+  return entry.count >= MAX_FAILED_ATTEMPTS;
+}
+
+function recordFailedAttempt(ip: string): void {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip);
+  if (!entry || now > entry.resetAt) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearFailedAttempts(ip: string): void {
+  loginAttempts.delete(ip);
 }
 
 function hasEnvAdmin(): boolean {
@@ -133,10 +171,17 @@ async function startServer() {
     });
   });
 
-  // One-time bootstrap route when ADMIN_USERNAME/ADMIN_PASSWORD are not set
+  // One-time atomic bootstrap route when ADMIN_USERNAME/ADMIN_PASSWORD are not set
   app.post('/api/admin/auth/claim', (req, res) => {
+    const ip = getClientIp(req);
+    if (isRateLimited(ip)) {
+      res.status(429).json({
+        error: 'Demasiados intentos. Espera 15 minutos antes de intentar nuevamente.',
+      });
+      return;
+    }
     if (hasEnvAdmin()) {
-      res.status(403).json({ error: 'Las credenciales administrativas ya están definidas por variables de entorno.' });
+      res.status(403).json({ error: 'Las credenciales administrativas ya están definidas de forma permanente en el servidor.' });
       return;
     }
     if (loadClaim()) {
@@ -145,30 +190,45 @@ async function startServer() {
     }
     const { username, password } = req.body ?? {};
     if (typeof username !== 'string' || typeof password !== 'string') {
+      recordFailedAttempt(ip);
       res.status(400).json({ error: 'Usuario y contraseña requeridos.' });
       return;
     }
     const cleanUser = username.trim();
     if (cleanUser.length < 3 || cleanUser.length > 64 || password.length < 6 || password.length > 128) {
+      recordFailedAttempt(ip);
       res.status(400).json({ error: 'Usuario (mín. 3 caracteres) y contraseña (mín. 6 caracteres) inválidos.' });
       return;
     }
     const salt = crypto.randomBytes(16).toString('hex');
     const hash = hashPasswordScrypt(password, salt);
-    saveClaim({
+    const saved = saveClaimExclusive({
       username: cleanUser,
       salt,
       hash,
       claimedAt: new Date().toISOString(),
     });
+    if (!saved) {
+      res.status(409).json({ error: 'El acceso administrativo ya fue configurado previamente.' });
+      return;
+    }
+    clearFailedAttempts(ip);
     const token = signAdminToken(cleanUser);
     res.json({ ok: true, token, username: cleanUser });
   });
 
-  // Admin login verified strictly on server
+  // Admin login verified strictly on server with IP rate limiting
   app.post('/api/admin/auth/login', (req, res) => {
+    const ip = getClientIp(req);
+    if (isRateLimited(ip)) {
+      res.status(429).json({
+        error: 'Demasiados intentos fallidos. Por seguridad, espera 15 minutos antes de intentar de nuevo.',
+      });
+      return;
+    }
     const { username, password } = req.body ?? {};
     if (typeof username !== 'string' || typeof password !== 'string') {
+      recordFailedAttempt(ip);
       res.status(400).json({ error: 'Ingresa usuario y contraseña.' });
       return;
     }
@@ -178,10 +238,12 @@ async function startServer() {
       const envUser = process.env.ADMIN_USERNAME!.trim();
       const envPass = process.env.ADMIN_PASSWORD!;
       if (safeEqualStrings(cleanUser, envUser) && safeEqualStrings(password, envPass)) {
+        clearFailedAttempts(ip);
         const token = signAdminToken(cleanUser);
         res.json({ ok: true, token, username: cleanUser });
         return;
       }
+      recordFailedAttempt(ip);
       res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
       return;
     }
@@ -193,10 +255,12 @@ async function startServer() {
     }
     const candidateHash = hashPasswordScrypt(password, claim.salt);
     if (safeEqualStrings(cleanUser, claim.username) && safeEqualStrings(candidateHash, claim.hash)) {
+      clearFailedAttempts(ip);
       const token = signAdminToken(cleanUser);
       res.json({ ok: true, token, username: cleanUser });
       return;
     }
+    recordFailedAttempt(ip);
     res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
   });
 
